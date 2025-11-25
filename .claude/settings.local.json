@@ -1,7 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(mkdir:*)"
+      "Bash(mkdir:*)",
+      "Bash(ruby -c:*)",
+      "Bash(timeout 2 ruby:*)",
+      "Bash(bundle install:*)",
+      "Bash(bundle exec rspec:*)"
     ],
     "deny": [],
     "ask": []
@@ -18,5 +22,6 @@
         ]
       }
     ]
-  }
+  },
+  "outputStyle": "default"
 }

@@ -3,5 +3,16 @@
 
 # Entry point for the Organiser application
 
-puts "Organiser - Todo List Application"
-puts "Setup complete. Ready for development!"
+require_relative 'app/controllers/todo_controller'
+
+begin
+  controller = TodoController.new
+  controller.run
+rescue Interrupt
+  puts "\n\nExiting gracefully..."
+  exit 0
+rescue StandardError => e
+  puts "\nAn error occurred: #{e.message}"
+  puts e.backtrace.join("\n")
+  exit 1
+end

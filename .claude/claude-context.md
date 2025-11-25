@@ -25,6 +25,7 @@ This file contains project-specific context, environment details, and convention
 - Ruby 3.3.6
 - SQLite3 for persistence
 - TTY ecosystem for terminal UI
+- RSpec for testing
 - Rubocop for linting
 
 ## File References
@@ -41,7 +42,20 @@ This file contains project-specific context, environment details, and convention
    - Re-display the list when moving between tasks, with completed items marked with `[x]`
    - Keep todos in sequential order
 3. **Context Efficiency:** Run independent operations in parallel when possible
+4. **Test-Driven Development (TDD):**
+   - ALWAYS write tests before implementing new features
+   - TDD workflow: Write failing test → Implement feature → Ensure tests pass → Refactor
+   - Run tests with: `bundle exec rspec`
+   - Test structure:
+     - `spec/models/` - Model unit tests
+     - `spec/views/` - View tests
+     - `spec/controllers/` - Controller integration tests
+   - All tests must pass before considering a feature complete
+5. **Context Management:**
+   - Update this file whenever new conventions, patterns, or important decisions are established
+   - Document architectural decisions as they are made
+   - Keep file references up to date
 
 ---
 
-*Last updated: Initial setup - 2025-11-25*
+*Last updated: Added TDD workflow and RSpec testing - 2025-11-25*
