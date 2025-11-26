@@ -5,7 +5,13 @@
       "Bash(ruby -c:*)",
       "Bash(timeout 2 ruby:*)",
       "Bash(bundle install:*)",
-      "Bash(bundle exec rspec:*)"
+      "Bash(bundle exec rspec:*)",
+      "Bash(timeout 5 ruby:*)",
+      "Bash(timeout 3 ruby:*)",
+      "Bash(ruby -e:*)",
+      "mcp__researcher__deep_research",
+      "mcp__researcher__quick_search",
+      "mcp__fetch__fetch"
     ],
     "deny": [],
     "ask": []

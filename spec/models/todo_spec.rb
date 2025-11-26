@@ -161,4 +161,50 @@ RSpec.describe Todo do
       expect(Todo::VALID_STATUSES).to eq(%w[pending in_progress completed])
     end
   end
+
+  describe '.seed' do
+    it 'creates the specified number of todos' do
+      expect { Todo.seed(5) }.to change { Todo.all.count }.by(5)
+    end
+
+    it 'defaults to creating 10 todos' do
+      expect { Todo.seed }.to change { Todo.all.count }.by(10)
+    end
+
+    it 'enforces minimum count of 1' do
+      expect { Todo.seed(0) }.to change { Todo.all.count }.by(1)
+      expect { Todo.seed(-5) }.to change { Todo.all.count }.by(1)
+    end
+
+    it 'enforces maximum count of 100' do
+      result = Todo.seed(150)
+      expect(result.length).to eq(100)
+    end
+
+    it 'creates todos with valid attributes' do
+      todos = Todo.seed(3)
+
+      todos.each do |todo|
+        expect(todo).not_to be_nil
+        expect(todo.title).not_to be_empty
+        expect(Todo::VALID_STATUSES).to include(todo.status)
+      end
+    end
+
+    it 'creates approximately 70% of todos with descriptions' do
+      todos = Todo.seed(100)
+      with_desc = todos.count { |t| t.description }
+
+      # Allow some variance due to randomness (60-80%)
+      expect(with_desc).to be_between(60, 80)
+    end
+
+    it 'returns an array of created todos' do
+      result = Todo.seed(5)
+
+      expect(result).to be_an(Array)
+      expect(result.length).to eq(5)
+      expect(result.first).to be_a(Todo)
+    end
+  end
 end

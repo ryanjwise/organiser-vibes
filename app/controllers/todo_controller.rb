@@ -86,6 +86,7 @@ class TodoController
       @view.show_error('No changes made')
     elsif todo.update(updates)
       @view.show_success("Todo '#{todo.title}' updated successfully!")
+      @view.show_todo(todo)
     else
       @view.show_error('Failed to update todo')
     end

@@ -80,6 +80,7 @@ RSpec.describe TodoController do
       allow(view).to receive(:prompt_select_todo).and_return(todo.id)
       allow(view).to receive(:prompt_update_todo).and_return({ title: 'Updated' })
       allow(view).to receive(:show_success)
+      allow(view).to receive(:show_todo)
 
       controller.run
 

@@ -21,31 +21,31 @@ class Todo
   def self.create(title:, description: nil, status: 'pending')
     return nil unless VALID_STATUSES.include?(status)
 
-    db = Database.connection
-    db.execute(
-      'INSERT INTO todos (title, description, status) VALUES (?, ?, ?)',
-      [title, description, status]
-    )
-    id = db.last_insert_row_id
-    db.close
+    id = Database.with_connection do |db|
+      db.execute(
+        'INSERT INTO todos (title, description, status) VALUES (?, ?, ?)',
+        [title, description, status]
+      )
+      db.last_insert_row_id
+    end
 
     find(id)
   end
 
   # Find all todos
   def self.all
-    db = Database.connection
-    rows = db.execute('SELECT * FROM todos ORDER BY created_at DESC, id DESC')
-    db.close
+    rows = Database.with_connection do |db|
+      db.execute('SELECT * FROM todos ORDER BY created_at DESC, id DESC')
+    end
 
     rows.map { |row| new(row) }
   end
 
   # Find a todo by id
   def self.find(id)
-    db = Database.connection
-    row = db.execute('SELECT * FROM todos WHERE id = ?', [id]).first
-    db.close
+    row = Database.with_connection do |db|
+      db.execute('SELECT * FROM todos WHERE id = ?', [id]).first
+    end
 
     row ? new(row) : nil
   end
@@ -75,21 +75,21 @@ class Todo
     updates << 'updated_at = CURRENT_TIMESTAMP'
     values << @id
 
-    db = Database.connection
-    db.execute(
-      "UPDATE todos SET #{updates.join(', ')} WHERE id = ?",
-      values
-    )
-    db.close
+    Database.with_connection do |db|
+      db.execute(
+        "UPDATE todos SET #{updates.join(', ')} WHERE id = ?",
+        values
+      )
+    end
 
     reload
   end
 
   # Delete a todo
   def destroy
-    db = Database.connection
-    db.execute('DELETE FROM todos WHERE id = ?', [@id])
-    db.close
+    Database.with_connection do |db|
+      db.execute('DELETE FROM todos WHERE id = ?', [@id])
+    end
 
     true
   end
@@ -98,6 +98,57 @@ class Todo
   def self.destroy(id)
     todo = find(id)
     todo&.destroy
+  end
+
+  # Seed the database with dummy todos
+  def self.seed(count = 10)
+    require 'faker'
+
+    count = [[count, 1].max, 100].min # Ensure count is between 1 and 100
+
+    statuses = VALID_STATUSES
+    created = []
+
+    count.times do
+      # Use various Faker methods to generate realistic todo items
+      title = case rand(6)
+              when 0
+                "#{Faker::Verb.past_participle.capitalize} #{Faker::Company.buzzword}"
+              when 1
+                "#{Faker::Hacker.verb.capitalize} #{Faker::Hacker.noun}"
+              when 2
+                "#{Faker::Verb.base.capitalize} #{Faker::Marketing.buzzwords}"
+              when 3
+                Faker::Company.bs.capitalize
+              when 4
+                "#{Faker::Verb.base.capitalize} the #{Faker::Adjective.positive} #{Faker::Hacker.noun}"
+              else
+                Faker::Hacker.say_something_smart.split('.').first
+              end
+
+      # 70% chance of having a description
+      description = if rand < 0.7
+                      case rand(5)
+                      when 0
+                        Faker::Quote.yoda
+                      when 1
+                        Faker::Hacker.say_something_smart
+                      when 2
+                        Faker::Marketing.buzzwords
+                      when 3
+                        Faker::ChuckNorris.fact
+                      else
+                        Faker::Lorem.sentence(word_count: rand(5..15))
+                      end
+                    end
+
+      status = statuses.sample
+
+      todo = create(title: title, description: description, status: status)
+      created << todo if todo
+    end
+
+    created
   end
 
   private

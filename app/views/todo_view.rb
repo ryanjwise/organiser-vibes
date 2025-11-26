@@ -29,12 +29,27 @@ class TodoView
   end
 
   def show_main_menu
-    @prompt.select('What would you like to do?', cycle: true) do |menu|
-      menu.choice 'List all todos', :list
-      menu.choice 'Create new todo', :create
-      menu.choice 'Update todo', :update
-      menu.choice 'Delete todo', :delete
-      menu.choice 'Exit', :exit
+    puts @pastel.bold("\nWhat would you like to do?\n")
+    puts "  #{@pastel.cyan('[L]')} List all todos"
+    puts "  #{@pastel.cyan('[C]')} Create new todo"
+    puts "  #{@pastel.cyan('[U]')} Update todo"
+    puts "  #{@pastel.cyan('[D]')} Delete todo"
+    puts "  #{@pastel.cyan('[Q]')} Exit"
+    puts
+
+    loop do
+      print 'Select an option: '
+      key = @prompt.keypress
+
+      case key.to_s.downcase
+      when 'l' then return :list
+      when 'c' then return :create
+      when 'u' then return :update
+      when 'd' then return :delete
+      when 'q' then return :exit
+      else
+        puts @pastel.red("\nInvalid option. Please try again.\n")
+      end
     end
   end
 
@@ -47,17 +62,11 @@ class TodoView
     puts @pastel.bold("\n📋 Your Todos:\n")
 
     rows = todos.map do |todo|
-      status_color = case todo.status
-                     when 'completed' then :green
-                     when 'in_progress' then :yellow
-                     else :white
-                     end
-
       [
         todo.id,
-        todo.title,
-        todo.description || '-',
-        @pastel.send(status_color, todo.status),
+        wrap_text(todo.title, 30),
+        wrap_text(todo.description || '-', 40),
+        @pastel.send(status_color(todo.status), todo.status),
         format_date(todo.created_at)
       ]
     end
@@ -67,7 +76,32 @@ class TodoView
       rows: rows
     )
 
-    puts table.render(:unicode, padding: [0, 1])
+    renderer = table.render(:unicode, padding: [0, 1], multiline: true) do |renderer|
+      renderer.border.separator = :each_row
+    end
+
+    puts renderer
+    puts
+  end
+
+  def show_todo(todo)
+    puts @pastel.bold("\n📝 Todo Details:\n")
+
+    rows = [[
+      todo.id,
+      wrap_text(todo.title, 30),
+      wrap_text(todo.description || '-', 50),
+      @pastel.send(status_color(todo.status), todo.status),
+      format_date(todo.created_at),
+      format_date(todo.updated_at)
+    ]]
+
+    table = TTY::Table.new(
+      header: ['ID', 'Title', 'Description', 'Status', 'Created', 'Updated'],
+      rows: rows
+    )
+
+    puts table.render(:unicode, padding: [0, 1], multiline: true)
     puts
   end
 
@@ -80,7 +114,7 @@ class TodoView
 
     description = @prompt.ask('Description (optional):')
 
-    status = @prompt.select('Status:', %w[pending in_progress completed])
+    status = prompt_select_status
 
     { title: title, description: description, status: status }
   end
@@ -88,8 +122,85 @@ class TodoView
   def prompt_select_todo(todos)
     return nil if todos.empty?
 
-    choices = todos.map { |todo| { name: "#{todo.id}: #{todo.title}", value: todo.id } }
-    @prompt.select('Select a todo:', choices, per_page: 10)
+    page = 0
+    per_page = 9
+    total_pages = (todos.length / per_page.to_f).ceil
+
+    loop do
+      clear_screen
+      show_header
+
+      start_idx = page * per_page
+      end_idx = [start_idx + per_page - 1, todos.length - 1].min
+      page_todos = todos[start_idx..end_idx]
+
+      puts @pastel.bold("\nSelect a todo (Page #{page + 1}/#{total_pages}):\n")
+
+      # Build table rows
+      rows = page_todos.each_with_index.map do |todo, index|
+        num = index + 1
+
+        [
+          @pastel.cyan("[#{num}]"),
+          todo.id,
+          wrap_text(todo.title, 30),
+          wrap_text(todo.description || '-', 40),
+          @pastel.send(status_color(todo.status), todo.status)
+        ]
+      end
+
+      table = TTY::Table.new(
+        header: ['#', 'ID', 'Title', 'Description', 'Status'],
+        rows: rows
+      )
+
+      renderer = table.render(:unicode, padding: [0, 1], multiline: true) do |renderer|
+        renderer.border.separator = :each_row
+      end
+
+      puts renderer
+      puts
+
+      puts "  #{@pastel.cyan('[N]')} Next page" if page < total_pages - 1
+      puts "  #{@pastel.cyan('[P]')} Previous page" if page > 0
+      puts "  #{@pastel.cyan('[Q]')} Cancel"
+      puts
+
+      print 'Select a todo: '
+      key = @prompt.keypress
+
+      case key.to_s.downcase
+      when 'q'
+        puts
+        return nil
+      when 'n'
+        if page < total_pages - 1
+          page += 1
+        else
+          puts @pastel.red("\nAlready on last page.\n")
+          sleep 1
+        end
+      when 'p'
+        if page > 0
+          page -= 1
+        else
+          puts @pastel.red("\nAlready on first page.\n")
+          sleep 1
+        end
+      when /^\d+$/
+        index = key.to_i - 1
+        if index >= 0 && index < page_todos.length
+          puts
+          return page_todos[index].id
+        else
+          puts @pastel.red("\nInvalid selection. Please try again.\n")
+          sleep 1
+        end
+      else
+        puts @pastel.red("\nInvalid option. Please try again.\n")
+        sleep 1
+      end
+    end
   end
 
   def prompt_update_todo(todo)
@@ -97,18 +208,20 @@ class TodoView
 
     updates = {}
 
-    if @prompt.yes?('Update title?')
+    title_prompt = "Update title? (#{todo.title})"
+    if @prompt.yes?(title_prompt)
       updates[:title] = @prompt.ask('New title:', default: todo.title, required: true)
     end
 
-    if @prompt.yes?('Update description?')
+    desc_display = todo.description || 'none'
+    description_prompt = "Update description? (#{desc_display})"
+    if @prompt.yes?(description_prompt)
       updates[:description] = @prompt.ask('New description:', default: todo.description || '')
     end
 
-    if @prompt.yes?('Update status?')
-      updates[:status] = @prompt.select('New status:',
-                                        %w[pending in_progress completed],
-                                        default: todo.status)
+    status_prompt = "Update status? (#{todo.status})"
+    if @prompt.yes?(status_prompt)
+      updates[:status] = prompt_select_status
     end
 
     updates
@@ -135,6 +248,73 @@ class TodoView
   end
 
   private
+
+  def status_color(status)
+    case status
+    when 'completed' then :green
+    when 'in_progress' then :yellow
+    else :white
+    end
+  end
+
+  def wrap_text(text, max_width)
+    return text if text.nil? || text.length <= max_width
+
+    words = text.split(' ')
+    lines = []
+    current_line = []
+
+    words.each do |word|
+      # Handle words longer than max_width
+      if word.length > max_width
+        # Flush current line if not empty
+        lines << current_line.join(' ') unless current_line.empty?
+        current_line = []
+
+        # Break the long word into chunks
+        word.scan(/.{1,#{max_width}}/).each do |chunk|
+          lines << chunk
+        end
+      elsif (current_line.join(' ') + ' ' + word).length > max_width
+        lines << current_line.join(' ') unless current_line.empty?
+        current_line = [word]
+      else
+        current_line << word
+      end
+    end
+
+    # Add the last line
+    lines << current_line.join(' ') unless current_line.empty?
+
+    lines.join("\n")
+  end
+
+  def prompt_select_status
+    puts @pastel.bold("\nSelect status:\n")
+    puts "  #{@pastel.cyan('[P]')} Pending"
+    puts "  #{@pastel.cyan('[I]')} In Progress"
+    puts "  #{@pastel.cyan('[C]')} Completed"
+    puts
+
+    loop do
+      print 'Select status: '
+      key = @prompt.keypress
+
+      case key.to_s.downcase
+      when 'p'
+        puts
+        return 'pending'
+      when 'i'
+        puts
+        return 'in_progress'
+      when 'c'
+        puts
+        return 'completed'
+      else
+        puts @pastel.red("\nInvalid option. Please try again.\n")
+      end
+    end
+  end
 
   def format_date(date_string)
     return '-' unless date_string

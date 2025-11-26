@@ -29,4 +29,13 @@ module Database
       db.results_as_hash = true
     end
   end
+
+  def self.with_connection
+    db = connection
+    begin
+      yield db
+    ensure
+      db.close
+    end
+  end
 end

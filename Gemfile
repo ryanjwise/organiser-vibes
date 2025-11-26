@@ -11,6 +11,12 @@ gem 'tty-table', '~> 0.12'
 gem 'tty-box', '~> 0.7'
 gem 'pastel', '~> 0.8'
 
+# Faker for generating dummy data
+gem 'faker', '~> 3.5'
+
+# Rake for task management
+gem 'rake', '~> 13.2'
+
 # Development dependencies
 group :development, :test do
   gem 'rspec', '~> 3.13'
