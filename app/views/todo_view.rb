@@ -106,15 +106,19 @@ class TodoView
   end
 
   def prompt_create_todo
-    puts @pastel.bold("\n✨ Create New Todo\n")
+    puts @pastel.bold("\n✨ Create New Todo")
+    puts @pastel.dim("Press ESC to cancel\n")
 
     title = @prompt.ask('Title:', required: true) do |q|
       q.validate(/\S+/, 'Title cannot be empty')
     end
+    return nil if title.nil? # User cancelled
 
     description = @prompt.ask('Description (optional):')
+    return nil if description.nil? && !@prompt.yes?('Continue without description?')
 
     status = prompt_select_status
+    return nil if status == :cancel
 
     { title: title, description: description, status: status }
   end
@@ -247,6 +251,152 @@ class TodoView
     system('clear') || system('cls')
   end
 
+  def show_list_actions_menu(has_filters:)
+    puts @pastel.bold("\nActions:")
+    puts "  #{@pastel.cyan('[S]')} Search"
+    puts "  #{@pastel.cyan('[F]')} Filter by status"
+    puts "  #{@pastel.cyan('[O]')} Sort options"
+    puts "  #{@pastel.cyan('[C]')} Clear filters" if has_filters
+    puts "  #{@pastel.cyan('[B]')} Back to main menu"
+    puts "  #{@pastel.cyan('[Q]')} Quit"
+    puts
+
+    loop do
+      print 'Select action: '
+      key = @prompt.keypress
+      puts
+
+      case key.to_s.downcase
+      when 's' then return :search
+      when 'f' then return :filter
+      when 'o' then return :sort
+      when 'c' then return :clear if has_filters
+      when 'b' then return :back
+      when 'q' then return :quit
+      else
+        puts @pastel.red("Invalid option. Please try again.\n")
+      end
+    end
+  end
+
+  def prompt_search
+    puts @pastel.bold("\n🔍 Search Todos")
+    puts @pastel.dim("Press ESC to cancel\n")
+    result = @prompt.ask('Enter search keywords (or leave blank):')
+    result.nil? ? :cancel : result
+  end
+
+  def prompt_filter_status
+    puts @pastel.bold("\nFilter by status:")
+    puts @pastel.dim("Press Q to cancel\n")
+    puts "  #{@pastel.cyan('[A]')} All todos"
+    puts "  #{@pastel.cyan('[P]')} Pending"
+    puts "  #{@pastel.cyan('[I]')} In Progress"
+    puts "  #{@pastel.cyan('[C]')} Completed"
+    puts "  #{@pastel.cyan('[Q]')} Cancel"
+    puts
+
+    loop do
+      print 'Select filter: '
+      key = @prompt.keypress
+      puts
+
+      case key.to_s.downcase
+      when 'a' then return 'all'
+      when 'p' then return 'pending'
+      when 'i' then return 'in_progress'
+      when 'c' then return 'completed'
+      when 'q' then return :cancel
+      else
+        puts @pastel.red("Invalid option. Please try again.\n")
+      end
+    end
+  end
+
+  def prompt_sort_option
+    puts @pastel.bold("\nSort options:")
+    puts @pastel.dim("Press Q to cancel\n")
+    puts "  #{@pastel.cyan('[S]')} Smart (default) - In Progress → Pending → Completed"
+    puts "  #{@pastel.cyan('[N]')} Newest first"
+    puts "  #{@pastel.cyan('[O]')} Oldest first"
+    puts "  #{@pastel.cyan('[U]')} Recently updated"
+    puts "  #{@pastel.cyan('[A]')} Alphabetical"
+    puts "  #{@pastel.cyan('[Q]')} Cancel"
+    puts
+
+    loop do
+      print 'Select sort: '
+      key = @prompt.keypress
+      puts
+
+      case key.to_s.downcase
+      when 's' then return :smart
+      when 'n' then return :newest
+      when 'o' then return :oldest
+      when 'u' then return :updated
+      when 'a' then return :alpha
+      when 'q' then return :cancel
+      else
+        puts @pastel.red("Invalid option. Please try again.\n")
+      end
+    end
+  end
+
+  def show_active_filters(search: nil, status: nil, sort: :smart)
+    filters = []
+    filters << "Search: '#{search}'" if search && !search.empty?
+    filters << "Status: #{status.tr('_', ' ')}" if status && status != 'all'
+
+    sort_label = case sort
+                 when :smart then 'Smart sort'
+                 when :newest then 'Newest first'
+                 when :oldest then 'Oldest first'
+                 when :updated then 'Recently updated'
+                 when :alpha then 'Alphabetical'
+                 end
+    filters << "Sort: #{sort_label}" if sort != :smart
+
+    return unless filters.any?
+
+    puts @pastel.dim("📌 Active filters: #{filters.join(' | ')}")
+    puts
+  end
+
+  def prompt_clear_filters
+    puts @pastel.yellow("\n⚠️  No todos found matching current filters.\n")
+    @prompt.yes?('Clear filters and show all todos?')
+  end
+
+  def show_update_delete_menu(has_filters:, action_verb:)
+    puts @pastel.bold("\nOptions:")
+    puts "  #{@pastel.cyan('[1-9]')} Select a todo to #{action_verb}"
+    puts "  #{@pastel.cyan('[S]')} Search"
+    puts "  #{@pastel.cyan('[F]')} Filter by status"
+    puts "  #{@pastel.cyan('[O]')} Sort options"
+    puts "  #{@pastel.cyan('[C]')} Clear filters" if has_filters
+    puts "  #{@pastel.cyan('[B]')} Back"
+    puts "  #{@pastel.cyan('[Q]')} Quit"
+    puts
+
+    loop do
+      print 'Select option: '
+      key = @prompt.keypress
+      puts
+
+      case key.to_s.downcase
+      when 's' then return :search
+      when 'f' then return :filter
+      when 'o' then return :sort
+      when 'c' then return :clear if has_filters
+      when 'b' then return :back
+      when 'q' then return :quit
+      when /^[0-9]$/ then return :select
+      else
+        puts @pastel.red("Invalid option. Please try again.\n")
+      end
+    end
+  end
+
   private
 
   def status_color(status)
@@ -290,10 +440,12 @@ class TodoView
   end
 
   def prompt_select_status
-    puts @pastel.bold("\nSelect status:\n")
+    puts @pastel.bold("\nSelect status:")
+    puts @pastel.dim("Press Q to cancel\n")
     puts "  #{@pastel.cyan('[P]')} Pending"
     puts "  #{@pastel.cyan('[I]')} In Progress"
     puts "  #{@pastel.cyan('[C]')} Completed"
+    puts "  #{@pastel.cyan('[Q]')} Cancel"
     puts
 
     loop do
@@ -310,6 +462,9 @@ class TodoView
       when 'c'
         puts
         return 'completed'
+      when 'q'
+        puts
+        return :cancel
       else
         puts @pastel.red("\nInvalid option. Please try again.\n")
       end

@@ -26,8 +26,15 @@ RSpec.describe TodoController do
         Todo.create(title: 'Test 2')
       ]
 
+      # show_main_menu is called multiple times in the main loop
+      # After :list is selected, list_todos calls with_filtered_todos
+      # which shows the todos and then calls show_list_actions_menu
+      # When :back is returned, we exit list_todos and loop back to show_main_menu
+      # Then :exit breaks the main loop
       allow(view).to receive(:show_main_menu).and_return(:list, :exit)
       allow(view).to receive(:show_todos)
+      allow(view).to receive(:show_active_filters)
+      allow(view).to receive(:show_list_actions_menu).and_return(:back)
       allow(view).to receive(:show_success)
 
       controller.run
@@ -43,6 +50,7 @@ RSpec.describe TodoController do
         { title: 'New Todo', description: 'Description', status: 'pending' }
       )
       allow(view).to receive(:show_success)
+      allow(view).to receive(:pause)
 
       expect { controller.run }.to change { Todo.all.count }.by(1)
     end
@@ -54,6 +62,7 @@ RSpec.describe TodoController do
       )
       allow(view).to receive(:show_error)
       allow(view).to receive(:show_success)
+      allow(view).to receive(:pause)
 
       controller.run
 
@@ -64,8 +73,11 @@ RSpec.describe TodoController do
   describe 'update_todo' do
     it 'shows error when no todos exist' do
       allow(view).to receive(:show_main_menu).and_return(:update, :exit)
+      allow(view).to receive(:show_active_filters)
       allow(view).to receive(:show_error)
+      allow(view).to receive(:prompt_clear_filters).and_return(false)
       allow(view).to receive(:show_success)
+      allow(view).to receive(:pause)
 
       controller.run
 
@@ -76,11 +88,14 @@ RSpec.describe TodoController do
       todo = Todo.create(title: 'Original')
 
       allow(view).to receive(:show_main_menu).and_return(:update, :exit)
+      allow(view).to receive(:show_active_filters)
       allow(view).to receive(:show_todos)
+      allow(view).to receive(:show_update_delete_menu).and_return(:select)
       allow(view).to receive(:prompt_select_todo).and_return(todo.id)
       allow(view).to receive(:prompt_update_todo).and_return({ title: 'Updated' })
       allow(view).to receive(:show_success)
       allow(view).to receive(:show_todo)
+      allow(view).to receive(:pause)
 
       controller.run
 
@@ -92,8 +107,11 @@ RSpec.describe TodoController do
   describe 'delete_todo' do
     it 'shows error when no todos exist' do
       allow(view).to receive(:show_main_menu).and_return(:delete, :exit)
+      allow(view).to receive(:show_active_filters)
       allow(view).to receive(:show_error)
+      allow(view).to receive(:prompt_clear_filters).and_return(false)
       allow(view).to receive(:show_success)
+      allow(view).to receive(:pause)
 
       controller.run
 
@@ -104,10 +122,13 @@ RSpec.describe TodoController do
       todo = Todo.create(title: 'Delete Me')
 
       allow(view).to receive(:show_main_menu).and_return(:delete, :exit)
+      allow(view).to receive(:show_active_filters)
       allow(view).to receive(:show_todos)
+      allow(view).to receive(:show_update_delete_menu).and_return(:select)
       allow(view).to receive(:prompt_select_todo).and_return(todo.id)
       allow(view).to receive(:confirm_delete).and_return(true)
       allow(view).to receive(:show_success)
+      allow(view).to receive(:pause)
 
       expect { controller.run }.to change { Todo.all.count }.by(-1)
     end
@@ -116,10 +137,13 @@ RSpec.describe TodoController do
       todo = Todo.create(title: 'Keep Me')
 
       allow(view).to receive(:show_main_menu).and_return(:delete, :exit)
+      allow(view).to receive(:show_active_filters)
       allow(view).to receive(:show_todos)
+      allow(view).to receive(:show_update_delete_menu).and_return(:select)
       allow(view).to receive(:prompt_select_todo).and_return(todo.id)
       allow(view).to receive(:confirm_delete).and_return(false)
       allow(view).to receive(:show_success)
+      allow(view).to receive(:pause)
 
       expect { controller.run }.not_to change { Todo.all.count }
     end

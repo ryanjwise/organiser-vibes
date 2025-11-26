@@ -4,9 +4,12 @@ require_relative '../../db/schema'
 
 # Todo model for managing todo items
 class Todo
-  VALID_STATUSES = %w[pending in_progress completed].freeze
+  STATUS_PENDING = 'pending'
+  STATUS_IN_PROGRESS = 'in_progress'
+  STATUS_COMPLETED = 'completed'
+  VALID_STATUSES = [STATUS_PENDING, STATUS_IN_PROGRESS, STATUS_COMPLETED].freeze
 
-  attr_reader :id, :title, :description, :status, :created_at, :updated_at
+  attr_reader :id, :title, :description, :status, :created_at, :updated_at, :completed_at
 
   def initialize(attributes = {})
     @id = attributes['id']
@@ -15,6 +18,7 @@ class Todo
     @status = attributes['status'] || 'pending'
     @created_at = attributes['created_at']
     @updated_at = attributes['updated_at']
+    @completed_at = attributes['completed_at']
   end
 
   # Create a new todo
@@ -22,10 +26,17 @@ class Todo
     return nil unless VALID_STATUSES.include?(status)
 
     id = Database.with_connection do |db|
-      db.execute(
-        'INSERT INTO todos (title, description, status) VALUES (?, ?, ?)',
-        [title, description, status]
-      )
+      if status == STATUS_COMPLETED
+        db.execute(
+          'INSERT INTO todos (title, description, status, completed_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)',
+          [title, description, status]
+        )
+      else
+        db.execute(
+          'INSERT INTO todos (title, description, status) VALUES (?, ?, ?)',
+          [title, description, status]
+        )
+      end
       db.last_insert_row_id
     end
 
@@ -50,6 +61,75 @@ class Todo
     row ? new(row) : nil
   end
 
+  # Combined search, filter, and sort
+  # @param search [String] keyword to search in ID, title, description
+  # @param status [String] status filter (all, pending, in_progress, completed)
+  # @param sort [Symbol] sort option (:smart, :newest, :oldest, :updated, :alpha)
+  # @return [Array<Todo>] matching todos sorted by preference
+  def self.query(search: nil, status: nil, sort: :smart)
+    # First check for exact ID match if search looks like a number
+    if search && search.strip.match?(/^\d+$/)
+      exact_match = find(search.strip.to_i)
+      if exact_match
+        # Apply status filter if needed
+        if status && status != 'all' && VALID_STATUSES.include?(status)
+          return exact_match.status == status ? [exact_match] : []
+        else
+          return [exact_match]
+        end
+      end
+    end
+
+    sql = 'SELECT * FROM todos WHERE 1=1'
+    params = []
+
+    # Build WHERE clause for search in title and description
+    if search && !search.strip.empty?
+      sql += ' AND (title LIKE ? OR COALESCE(description, "") LIKE ?)'
+      params << "%#{search}%"
+      params << "%#{search}%"
+    end
+
+    # Build WHERE clause for status filter
+    if status && status != 'all' && VALID_STATUSES.include?(status)
+      sql += ' AND status = ?'
+      params << status
+    end
+
+    # Add ORDER BY clause based on sort option
+    sql += case sort
+           when :smart
+             # in_progress (by updated_at), then pending (by created_at), then completed (by completed_at)
+             " ORDER BY
+               CASE status
+                 WHEN '#{STATUS_IN_PROGRESS}' THEN 1
+                 WHEN '#{STATUS_PENDING}' THEN 2
+                 WHEN '#{STATUS_COMPLETED}' THEN 3
+               END,
+               CASE status
+                 WHEN '#{STATUS_IN_PROGRESS}' THEN updated_at
+                 WHEN '#{STATUS_PENDING}' THEN created_at
+                 WHEN '#{STATUS_COMPLETED}' THEN COALESCE(completed_at, updated_at)
+               END DESC"
+           when :newest
+             ' ORDER BY created_at DESC, id DESC'
+           when :oldest
+             ' ORDER BY created_at ASC, id ASC'
+           when :updated
+             ' ORDER BY updated_at DESC, id DESC'
+           when :alpha
+             ' ORDER BY title ASC, id ASC'
+           else
+             ' ORDER BY created_at DESC, id DESC'
+           end
+
+    rows = Database.with_connection do |db|
+      db.execute(sql, params)
+    end
+
+    rows.map { |row| new(row) }
+  end
+
   # Update a todo
   def update(attributes = {})
     updates = []
@@ -68,6 +148,15 @@ class Todo
     if attributes[:status] && VALID_STATUSES.include?(attributes[:status])
       updates << 'status = ?'
       values << attributes[:status]
+
+      # Handle completed_at timestamp
+      if attributes[:status] == STATUS_COMPLETED && @status != STATUS_COMPLETED
+        # Status changed to completed
+        updates << 'completed_at = CURRENT_TIMESTAMP'
+      elsif attributes[:status] != STATUS_COMPLETED && @status == STATUS_COMPLETED
+        # Status changed from completed to something else
+        updates << 'completed_at = NULL'
+      end
     end
 
     return false if updates.empty?
@@ -161,6 +250,7 @@ class Todo
     @description = updated.description
     @status = updated.status
     @updated_at = updated.updated_at
+    @completed_at = updated.completed_at
 
     true
   end

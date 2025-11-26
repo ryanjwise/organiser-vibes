@@ -9,6 +9,7 @@ gem 'sqlite3', '~> 2.4'
 gem 'tty-prompt', '~> 0.23'
 gem 'tty-table', '~> 0.12'
 gem 'tty-box', '~> 0.7'
+gem 'tty-reader', '~> 0.9'
 gem 'pastel', '~> 0.8'
 
 # Faker for generating dummy data

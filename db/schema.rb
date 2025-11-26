@@ -17,11 +17,16 @@ module Database
         description TEXT,
         status TEXT DEFAULT 'pending',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        completed_at DATETIME DEFAULT NULL
       );
     SQL
 
     db.close
+
+    # Run migrations
+    require_relative 'migrations/001_add_completed_at'
+    Migrations.add_completed_at
   end
 
   def self.connection

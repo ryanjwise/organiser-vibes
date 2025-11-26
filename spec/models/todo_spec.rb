@@ -207,4 +207,238 @@ RSpec.describe Todo do
       expect(result.first).to be_a(Todo)
     end
   end
+
+  describe 'completed_at tracking' do
+    let(:todo) { Todo.create(title: 'Test Todo', status: 'pending') }
+
+    it 'sets completed_at when status changes to completed' do
+      expect(todo.completed_at).to be_nil
+
+      todo.update(status: 'completed')
+
+      expect(todo.completed_at).not_to be_nil
+    end
+
+    it 'does not change completed_at when already completed' do
+      todo.update(status: 'completed')
+      original_completed_at = todo.completed_at
+
+      sleep 0.1 # Small delay to ensure timestamp would differ
+      todo.update(title: 'Updated Title')
+
+      expect(todo.completed_at).to eq(original_completed_at)
+    end
+
+    it 'clears completed_at when status changes from completed to pending' do
+      todo.update(status: 'completed')
+      expect(todo.completed_at).not_to be_nil
+
+      todo.update(status: 'pending')
+
+      expect(todo.completed_at).to be_nil
+    end
+
+    it 'clears completed_at when status changes from completed to in_progress' do
+      todo.update(status: 'completed')
+      expect(todo.completed_at).not_to be_nil
+
+      todo.update(status: 'in_progress')
+
+      expect(todo.completed_at).to be_nil
+    end
+
+    it 'does not set completed_at for non-completed statuses' do
+      todo.update(status: 'in_progress')
+
+      expect(todo.completed_at).to be_nil
+    end
+
+    it 'initializes with completed_at from database' do
+      todo.update(status: 'completed')
+      completed_id = todo.id
+
+      reloaded = Todo.find(completed_id)
+
+      expect(reloaded.completed_at).not_to be_nil
+      expect(reloaded.completed_at).to eq(todo.completed_at)
+    end
+  end
+
+  describe '.query' do
+    before do
+      # Create test data
+      @todo1 = Todo.create(title: 'Buy milk', description: 'Get 2% milk from store', status: 'pending')
+      @todo2 = Todo.create(title: 'Write report', description: 'Quarterly financial report', status: 'in_progress')
+      @todo3 = Todo.create(title: 'Call dentist', description: nil, status: 'completed')
+      @todo4 = Todo.create(title: 'Fix bug #123', description: 'Critical production issue', status: 'in_progress')
+    end
+
+    context 'with search parameter' do
+      it 'finds by exact ID match' do
+        results = Todo.query(search: @todo1.id.to_s)
+
+        expect(results.length).to eq(1)
+        expect(results.first.id).to eq(@todo1.id)
+      end
+
+      it 'finds by partial title match' do
+        results = Todo.query(search: 'report')
+
+        expect(results.length).to eq(1)
+        expect(results.first.id).to eq(@todo2.id)
+      end
+
+      it 'finds by partial description match' do
+        results = Todo.query(search: 'milk')
+
+        expect(results.any? { |t| t.id == @todo1.id }).to be true
+      end
+
+      it 'finds multiple matches' do
+        results = Todo.query(search: 'bug')
+
+        expect(results.length).to be >= 1
+      end
+
+      it 'returns empty for no matches' do
+        results = Todo.query(search: 'xyznonexistent')
+
+        expect(results).to be_empty
+      end
+
+      it 'handles nil search' do
+        results = Todo.query(search: nil)
+
+        expect(results.length).to eq(4)
+      end
+
+      it 'handles empty string search' do
+        results = Todo.query(search: '')
+
+        expect(results.length).to eq(4)
+      end
+    end
+
+    context 'with status filter' do
+      it 'filters by pending status' do
+        results = Todo.query(status: 'pending')
+
+        expect(results.length).to eq(1)
+        expect(results.first.status).to eq('pending')
+      end
+
+      it 'filters by in_progress status' do
+        results = Todo.query(status: 'in_progress')
+
+        expect(results.length).to eq(2)
+        results.each do |todo|
+          expect(todo.status).to eq('in_progress')
+        end
+      end
+
+      it 'filters by completed status' do
+        results = Todo.query(status: 'completed')
+
+        expect(results.length).to eq(1)
+        expect(results.first.status).to eq('completed')
+      end
+
+      it 'returns all when status is "all"' do
+        results = Todo.query(status: 'all')
+
+        expect(results.length).to eq(4)
+      end
+
+      it 'returns all when status is nil' do
+        results = Todo.query(status: nil)
+
+        expect(results.length).to eq(4)
+      end
+
+      it 'ignores invalid status' do
+        results = Todo.query(status: 'invalid')
+
+        expect(results.length).to eq(4)
+      end
+    end
+
+    context 'with sort options' do
+      it 'sorts with smart sort (status priority)' do
+        results = Todo.query(sort: :smart)
+
+        # in_progress todos should come first, then pending, then completed
+        statuses = results.map(&:status)
+        in_progress_indices = statuses.each_index.select { |i| statuses[i] == 'in_progress' }
+        pending_indices = statuses.each_index.select { |i| statuses[i] == 'pending' }
+        completed_indices = statuses.each_index.select { |i| statuses[i] == 'completed' }
+
+        expect(in_progress_indices.max).to be < pending_indices.min if in_progress_indices.any? && pending_indices.any?
+        expect(pending_indices.max).to be < completed_indices.min if pending_indices.any? && completed_indices.any?
+      end
+
+      it 'sorts by newest first' do
+        results = Todo.query(sort: :newest)
+
+        # Should be in reverse chronological order
+        expect(results.first.id).to be > results.last.id
+      end
+
+      it 'sorts by oldest first' do
+        results = Todo.query(sort: :oldest)
+
+        # Should be in chronological order
+        expect(results.first.id).to be < results.last.id
+      end
+
+      it 'sorts by recently updated' do
+        # Ensure todos have clearly different timestamps (SQLite CURRENT_TIMESTAMP has 1-second granularity)
+        sleep 1.1
+
+        # Update todo1 to make it most recently updated
+        @todo1.update(description: 'Updated description')
+
+        results = Todo.query(sort: :updated)
+
+        # Most recently updated should be first
+        expect(results.first.id).to eq(@todo1.id)
+      end
+
+      it 'sorts alphabetically' do
+        results = Todo.query(sort: :alpha)
+
+        # Check that titles are in alphabetical order
+        titles = results.map(&:title)
+        expect(titles).to eq(titles.sort)
+      end
+
+      it 'defaults to newest when sort is invalid' do
+        results = Todo.query(sort: :invalid)
+
+        # Should behave like newest
+        expect(results.first.id).to be > results.last.id
+      end
+    end
+
+    context 'with combined parameters' do
+      it 'applies search and filter together' do
+        results = Todo.query(search: 'bug', status: 'in_progress')
+
+        expect(results.length).to eq(1)
+        expect(results.first.id).to eq(@todo4.id)
+      end
+
+      it 'applies search, filter, and sort together' do
+        results = Todo.query(search: 'milk', status: 'pending', sort: :alpha)
+
+        expect(results.length).to eq(1)
+        expect(results.first.id).to eq(@todo1.id)
+      end
+
+      it 'returns empty when search and filter match nothing' do
+        results = Todo.query(search: 'nonexistent', status: 'completed')
+
+        expect(results).to be_empty
+      end
+    end
+  end
 end
