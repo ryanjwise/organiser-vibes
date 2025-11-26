@@ -11,7 +11,10 @@
       "Bash(ruby -e:*)",
       "mcp__researcher__deep_research",
       "mcp__researcher__quick_search",
-      "mcp__fetch__fetch"
+      "mcp__fetch__fetch",
+      "Bash(bundle exec rubocop:*)",
+      "Bash(timeout 5 bundle exec rspec:*)",
+      "Bash(timeout 3 bundle exec rspec:*)"
     ],
     "deny": [],
     "ask": []
