@@ -10,6 +10,7 @@ from textual.widgets import Footer, Header
 
 from organiser.apps.todos.database import TodoDatabase
 from organiser.apps.todos.models import Todo
+from organiser.apps.todos.widgets.filter_bar import FilterBar
 from organiser.apps.todos.widgets.todo_form import TodoForm
 from organiser.apps.todos.widgets.todo_table import TodoTable
 
@@ -29,6 +30,7 @@ class TodoApp(App):
         Binding("n", "new_todo", "New", priority=True),
         Binding("e", "edit_todo", "Edit", priority=True),
         Binding("d", "delete_todo", "Delete", priority=True),
+        Binding("c", "clear_filters", "Clear Filters", priority=True),
         Binding("q", "quit", "Quit", priority=True),
     ]
 
@@ -49,6 +51,7 @@ class TodoApp(App):
             Widget: UI components
         """
         yield Header()
+        yield FilterBar(id="filter-bar")
         yield TodoTable(id="todo-table")
         yield Footer()
 
@@ -56,6 +59,21 @@ class TodoApp(App):
         """Called when the app is mounted."""
         self.title = "Organiser - Todos"
         self.sub_title = "Manage your tasks"
+
+        # Watch for filter bar changes
+        filter_bar = self.query_one(FilterBar)
+        filter_bar.watch(filter_bar, "search_query", self._on_filter_changed)
+        filter_bar.watch(filter_bar, "status_filter", self._on_filter_changed)
+        filter_bar.watch(filter_bar, "sort_order", self._on_filter_changed)
+
+        self.load_todos()
+
+    def _on_filter_changed(self, value: str) -> None:
+        """Handle filter bar changes.
+
+        Args:
+            value: The new value (unused, but required by watch signature)
+        """
         self.load_todos()
 
     @work(thread=True)
@@ -63,9 +81,18 @@ class TodoApp(App):
         """Load todos from database in background thread.
 
         This method runs in a background thread to avoid blocking the UI
-        while reading from the database.
+        while reading from the database. It uses the current filter settings.
         """
-        todos_data = self.db.get_all()
+        # Get current filter settings from FilterBar
+        filter_bar = self.query_one(FilterBar)
+
+        # Query database with filters
+        todos_data = self.db.query(
+            search=filter_bar.search_query or None,
+            status=filter_bar.status_filter if filter_bar.status_filter != "all" else None,
+            sort=filter_bar.sort_order
+        )
+
         todos = [Todo.from_dict(data) for data in todos_data]
         self.call_from_thread(self.display_todos, todos)
 
@@ -77,6 +104,11 @@ class TodoApp(App):
         """
         table = self.query_one(TodoTable)
         table.populate(todos)
+
+        # Update subtitle with active filters
+        filter_bar = self.query_one(FilterBar)
+        filters_summary = filter_bar.get_active_filters_summary()
+        self.sub_title = f"Manage your tasks | {filters_summary}"
 
     def action_new_todo(self) -> None:
         """Show the form to create a new todo."""
@@ -275,6 +307,12 @@ class TodoApp(App):
                 self.call_from_thread(self.notify, "Todo not found", severity="error")
         except Exception as e:
             self.call_from_thread(self.notify, f"Failed to delete todo: {e}", severity="error")
+
+    def action_clear_filters(self) -> None:
+        """Clear all active filters and reload todos."""
+        filter_bar = self.query_one(FilterBar)
+        filter_bar.clear_filters()
+        self.notify("Filters cleared", severity="information")
 
 
 if __name__ == "__main__":
