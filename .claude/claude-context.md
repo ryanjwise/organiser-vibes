@@ -6,20 +6,21 @@ This file contains project-specific context, environment details, and convention
 
 ### Version Control
 - **GPG Signing:** Disabled for this directory. Always use `--no-gpg-sign` flag with git commits.
-- **Python Version:** 3.11+ (see `.python-version`)
-- **Legacy Ruby Version:** 3.3.6 managed via asdf (see `.tool-versions`) - used in original implementation
+- **Python Version:** 3.11+ (see `.python-version` and `.tool-versions`)
 
 ### Development Preferences
-- **Dependency Management:** Add gems to Gemfile only when actually needed, not preemptively
+- **Dependency Management:** Add dependencies to pyproject.toml only when actually needed, not preemptively
 - **Commit Style:** Use conventional commit messages with clear descriptions
 
 ## Project Overview
 
 **Purpose:** Multi-app personal productivity suite built with Python/Textual TUI framework
 
-**Status:** Migrating from Ruby/TTY to Python/Textual (see `MIGRATION_PLAN.md`)
+**Status:** Production-ready Todo app with full CRUD, search, filter, and sort functionality
 - Phase 1: Foundation ✅ Complete
-- Phase 2: Core CRUD - Next
+- Phase 2: Core CRUD ✅ Complete
+- Phase 3: Advanced Features ✅ Complete
+- Next: Phase 4 (UX Enhancements) or Phase 5 (Testing & Polish)
 
 **Architecture:** Component-based with reactive state (Textual pattern)
 - Models: Business logic and data classes
@@ -27,27 +28,23 @@ This file contains project-specific context, environment details, and convention
 - Apps: Main application classes with reactive state
 - Database: Shared SQLite singleton
 
-**Current Tech Stack (Python/Textual):**
+**Tech Stack:**
 - Python 3.11+
 - Textual (TUI framework)
 - SQLite3 for persistence
-- pytest for testing
+- pytest for testing (57 tests, 100% pass rate)
 - ruff for linting/formatting
-
-**Legacy Tech Stack (Ruby/TTY):**
-- Ruby 3.3.6 with TTY ecosystem
-- RSpec for testing
-- Rubocop for linting
 
 ## File References
 
-- `README.md` - General project documentation
-- `MIGRATION_PLAN.md` - Detailed migration plan from Ruby/TTY to Python/Textual
+- `README.md` - General project documentation and setup instructions
 - `main.py` - Application entry point
 - `organiser/` - Main Python package
   - `core/` - Shared infrastructure (Database singleton)
   - `apps/todos/` - Todo app implementation
   - `styles/` - Global CSS styles
+- `tests/` - Test suite (57 tests covering database and models)
+- `pyproject.toml` - Python dependencies and project configuration
 
 ## Working Conventions
 
@@ -72,11 +69,11 @@ This file contains project-specific context, environment details, and convention
    - ALWAYS write tests before implementing new features
    - TDD workflow: Write failing test → Implement feature → Ensure tests pass → Refactor
    - Python tests: Run with `pytest` or `.venv/bin/pytest`
-   - Legacy Ruby tests: Run with `bundle exec rspec`
    - Test structure:
      - `tests/apps/todos/` - Todo app tests
      - `tests/core/` - Core infrastructure tests
    - All tests must pass before considering a feature complete
+   - Current: 57 tests, 100% pass rate
 
 6. **Context Management:**
    - Update this file whenever new conventions, patterns, or important decisions are established
@@ -85,4 +82,4 @@ This file contains project-specific context, environment details, and convention
 
 ---
 
-*Last updated: Updated for Python/Textual migration, added TUI app testing warning - 2025-11-28*
+*Last updated: Completed migration to Python/Textual, removed all Ruby references - 2025-12-05*

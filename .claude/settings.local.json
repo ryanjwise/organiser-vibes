@@ -2,22 +2,14 @@
   "permissions": {
     "allow": [
       "Bash(mkdir:*)",
-      "Bash(ruby -c:*)",
-      "Bash(timeout 2 ruby:*)",
-      "Bash(bundle install:*)",
-      "Bash(bundle exec rspec:*)",
-      "Bash(timeout 5 ruby:*)",
-      "Bash(timeout 3 ruby:*)",
-      "Bash(ruby -e:*)",
-      "mcp__researcher__deep_research",
-      "mcp__researcher__quick_search",
-      "mcp__fetch__fetch",
-      "Bash(bundle exec rubocop:*)",
-      "Bash(timeout 5 bundle exec rspec:*)",
-      "Bash(timeout 3 bundle exec rspec:*)",
       "Bash(tree:*)",
       "Bash(touch:*)",
-      "Bash(.venv/bin/pytest tests/ -v)"
+      "Bash(.venv/bin/pytest tests/ -v)",
+      "Bash(pytest tests/ -v)",
+      "Bash(python -m pytest:*)",
+      "mcp__researcher__deep_research",
+      "mcp__researcher__quick_search",
+      "mcp__fetch__fetch"
     ],
     "deny": [],
     "ask": []
