@@ -16,7 +16,8 @@
       "Bash(timeout 5 bundle exec rspec:*)",
       "Bash(timeout 3 bundle exec rspec:*)",
       "Bash(tree:*)",
-      "Bash(touch:*)"
+      "Bash(touch:*)",
+      "Bash(.venv/bin/pytest tests/ -v)"
     ],
     "deny": [],
     "ask": []
