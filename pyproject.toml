@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "organiser"
+version = "0.1.0"
+description = "A multi-app personal productivity suite built with Textual"
+requires-python = ">=3.11"
+dependencies = [
+    "textual>=0.90.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "textual-dev>=1.6.0",           # Dev tools (console, hot reload)
+    "pytest>=8.0.0",                # Testing framework
+    "pytest-asyncio>=0.24.0",       # Async test support
+    "pytest-textual-snapshot>=1.0.0", # Visual regression testing
+    "ruff>=0.6.0",                  # Fast linter/formatter
+]
+
+[project.scripts]
+organiser = "main:main"
+
+[tool.setuptools]
+packages = ["organiser"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W"]
+ignore = ["E501"]  # Line too long (handled by formatter)
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+asyncio_mode = "auto"

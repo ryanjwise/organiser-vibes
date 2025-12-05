@@ -1,0 +1,35 @@
+/* Global theme variables and base styles */
+
+/* Color palette */
+$primary: #0178d4;
+$surface: #1e1e1e;
+$success: #16c60c;
+$warning: #f7630c;
+$error: #e81123;
+$accent: #0099bc;
+
+/* Status colors */
+.status-pending {
+    color: $warning;
+}
+
+.status-in-progress {
+    color: $accent;
+}
+
+.status-completed {
+    color: $success;
+}
+
+/* Base app styling */
+Screen {
+    background: $surface;
+}
+
+Header {
+    background: $primary;
+}
+
+Footer {
+    background: $primary;
+}

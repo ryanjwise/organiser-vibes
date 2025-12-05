@@ -5,6 +5,20 @@ description: Run tests, perform security scan, and create a commit if all checks
 
 You are orchestrating a safe commit workflow that ensures code quality and security before committing changes to git.
 
+## Configuration Detection
+
+Before starting the workflow, detect project settings:
+
+1. **GPG Signing**: Check if GPG signing should be used:
+   - First check `.claude/settings.local.json` for `git_gpg_sign` key (true/false)
+   - If not found, check git config: `git config --get commit.gpgsign`
+   - If neither exists, default to no GPG signing (use `--no-gpg-sign`)
+
+2. **Auto-Commit Behavior**: Check if commits should be made automatically:
+   - Check `.claude/settings.local.json` for `auto_commit` key (true/false)
+   - If not found, default to `false` (prepare everything but don't commit)
+   - If `true`, workflow will make commits after user confirmation
+
 ## Workflow Steps
 
 Execute the following steps in sequence:
@@ -42,7 +56,28 @@ Launch the pre-commit-guardian agent to scan for sensitive information and gener
 - Show the proposed commit message to the user
 - Proceed to Step 3
 
-### Step 3: Stage and Commit
+### Step 3: Stage and Commit (or Prepare)
+
+**If auto_commit is disabled (default):**
+
+Display to the user:
+```
+✅ All checks passed! Ready to commit.
+
+Proposed commit message:
+[proposed commit message]
+
+Changes ready to stage:
+[git status --short output]
+
+To commit these changes, run:
+  git add .
+  git commit [with appropriate GPG flags]
+
+Or ask me to commit them for you.
+```
+
+**If auto_commit is enabled:**
 
 Ask the user for confirmation:
 ```
@@ -56,7 +91,7 @@ Proceed? (yes/no/edit)
 **If "yes":**
 - Stage all changes: `git add .`
 - Create commit with the proposed message using heredoc format
-- Remember to use `--no-gpg-sign` flag (per project settings)
+- Use appropriate GPG flag based on configuration detected earlier
 - Confirm success with `git log -1 --oneline`
 
 **If "edit":**
@@ -70,10 +105,18 @@ Proceed? (yes/no/edit)
 
 - **Sequential Execution**: Do not run agents in parallel. Wait for each agent's GO/NOGO before proceeding.
 - **Respect NOGO**: Never bypass a NOGO recommendation without explicit user override.
-- **No GPG Signing**: Always use `--no-gpg-sign` flag when committing (per project settings).
+- **GPG Signing**: Use the appropriate GPG flag based on detected configuration (see Configuration Detection section).
+- **Auto-Commit**: Respect the auto_commit setting. If disabled (default), prepare everything but don't commit.
 - **Heredoc Format**: Use heredoc for commit messages to preserve formatting:
 ```bash
+# Example with GPG signing disabled:
 git commit --no-gpg-sign -m "$(cat <<'EOF'
+[commit message here]
+EOF
+)"
+
+# Example with GPG signing enabled:
+git commit -m "$(cat <<'EOF'
 [commit message here]
 EOF
 )"
@@ -140,6 +183,23 @@ How would you like to proceed?
 2. Override and commit anyway (not recommended)
 [Waits for user decision]
 ```
+
+## Configuration Examples
+
+Add these to `.claude/settings.local.json` to customize behavior:
+
+```json
+{
+  "test_coverage_threshold": 90,
+  "git_gpg_sign": true,
+  "auto_commit": true
+}
+```
+
+**Configuration Options:**
+- `test_coverage_threshold` (number, default: 95): Minimum required test coverage percentage
+- `git_gpg_sign` (boolean): Whether to GPG sign commits. Falls back to git config if not set
+- `auto_commit` (boolean, default: false): If false, prepares commit but doesn't execute it
 
 ## Notes
 

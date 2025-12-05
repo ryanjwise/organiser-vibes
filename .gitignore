@@ -33,3 +33,22 @@ Gemfile.lock
 
 # Logs
 *.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.ruff_cache/
+
+# Data directory
+data/

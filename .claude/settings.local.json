@@ -14,7 +14,9 @@
       "mcp__fetch__fetch",
       "Bash(bundle exec rubocop:*)",
       "Bash(timeout 5 bundle exec rspec:*)",
-      "Bash(timeout 3 bundle exec rspec:*)"
+      "Bash(timeout 3 bundle exec rspec:*)",
+      "Bash(tree:*)",
+      "Bash(touch:*)"
     ],
     "deny": [],
     "ask": []

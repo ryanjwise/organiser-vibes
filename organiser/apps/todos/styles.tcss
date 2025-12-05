@@ -1,0 +1,56 @@
+/* Todo app styles */
+
+/* Color palette */
+$primary: #0178d4;
+$surface: #1e1e1e;
+$success: #16c60c;
+$warning: #f7630c;
+$error: #e81123;
+$accent: #0099bc;
+
+/* Base app styling */
+Screen {
+    background: $surface;
+}
+
+Header {
+    background: $primary;
+}
+
+Footer {
+    background: $primary;
+}
+
+/* TodoTable styling */
+TodoTable {
+    height: 1fr;
+    border: solid $primary;
+    background: $surface;
+}
+
+/* DataTable specific styles */
+DataTable {
+    height: 100%;
+}
+
+DataTable > .datatable--header {
+    background: $primary;
+    color: white;
+    text-style: bold;
+}
+
+DataTable > .datatable--cursor {
+    background: $accent 20%;
+}
+
+DataTable > .datatable--odd-row {
+    background: $surface;
+}
+
+DataTable > .datatable--even-row {
+    background: #2a2a2a;
+}
+
+DataTable:focus > .datatable--cursor {
+    background: $accent 40%;
+}

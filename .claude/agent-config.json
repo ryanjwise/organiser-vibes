@@ -1,0 +1,5 @@
+{
+  "test_coverage_threshold": 95,
+  "auto_commit": false,
+  "git_gpg_sign": true
+}
