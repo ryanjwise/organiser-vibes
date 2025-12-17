@@ -2,7 +2,7 @@
 
 from textual.widgets import DataTable
 
-from organiser.apps.todos.models import Todo
+from organiser.apps.todos.models import Todo, format_status
 
 
 class TodoTable(DataTable):
@@ -65,4 +65,4 @@ class TodoTable(DataTable):
         Returns:
             str: Formatted status string
         """
-        return status.replace("_", " ").title()
+        return format_status(status)

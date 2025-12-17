@@ -21,7 +21,7 @@ class TodoDatabase:
         self.db = Database(db_path)
         self._create_schema()
 
-    def _create_schema(self):
+    def _create_schema(self) -> None:
         """Create the todos table if it doesn't exist."""
         with self.db.transaction() as conn:
             conn.execute("""
@@ -203,6 +203,11 @@ class TodoDatabase:
 
         # Sorting
         if sort == "smart":
+            # Smart sort prioritizes active work for optimal workflow:
+            # 1. In-progress items first (most urgent - currently being worked on)
+            # 2. Pending items next (waiting to start - need attention)
+            # 3. Completed items last (done - lower priority to review)
+            # Within each status group, sort by most recently updated
             query_parts.append(
                 "ORDER BY "
                 "CASE status "

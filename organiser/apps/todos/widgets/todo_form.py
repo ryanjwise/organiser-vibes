@@ -4,6 +4,7 @@ from typing import Optional
 
 from textual import on
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Container, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, TextArea
@@ -16,6 +17,11 @@ class TodoForm(ModalScreen[Optional[dict]]):
 
     Returns a dict with todo data if submitted, None if cancelled.
     """
+
+    BINDINGS = [
+        Binding("ctrl+s", "submit", "Submit", show=True, priority=True),
+        Binding("escape", "cancel", "Cancel", show=True, priority=True),
+    ]
 
     DEFAULT_CSS = """
     TodoForm {
@@ -154,6 +160,14 @@ class TodoForm(ModalScreen[Optional[dict]]):
     def handle_cancel(self) -> None:
         """Handle form cancellation."""
         self.dismiss(None)
+
+    def action_submit(self) -> None:
+        """Action handler for submit keyboard shortcut."""
+        self.handle_submit()
+
+    def action_cancel(self) -> None:
+        """Action handler for cancel keyboard shortcut."""
+        self.handle_cancel()
 
     def show_error(self, message: str) -> None:
         """Show an error message in the form.

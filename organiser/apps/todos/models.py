@@ -5,6 +5,21 @@ from datetime import datetime
 from typing import Optional
 
 
+def format_status(status: str) -> str:
+    """Format status string for display.
+
+    Converts underscore-separated status values to title case for display.
+    Example: 'in_progress' -> 'In Progress'
+
+    Args:
+        status: The raw status string (e.g., 'in_progress', 'pending')
+
+    Returns:
+        Formatted status string (e.g., 'In Progress', 'Pending')
+    """
+    return status.replace("_", " ").title()
+
+
 @dataclass
 class Todo:
     """Represents a todo item.
@@ -75,7 +90,7 @@ class Todo:
     @property
     def status_display(self) -> str:
         """Get a display-friendly status string."""
-        return self.status.replace("_", " ").title()
+        return format_status(self.status)
 
     @property
     def created_date(self) -> str:
