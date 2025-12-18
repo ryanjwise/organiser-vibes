@@ -9,7 +9,9 @@
       "Bash(python -m pytest:*)",
       "mcp__researcher__deep_research",
       "mcp__researcher__quick_search",
-      "mcp__fetch__fetch"
+      "mcp__fetch__fetch",
+      "Bash(python -m py_compile:*)",
+      "Bash(.venv/bin/pytest tests/ -v --tb=short)"
     ],
     "deny": [],
     "ask": []
