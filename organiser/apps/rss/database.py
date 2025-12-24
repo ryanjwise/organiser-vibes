@@ -49,10 +49,28 @@ class RSSDatabase:
                     published_at DATETIME,
                     guid TEXT NOT NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    viewed_at DATETIME,
+                    saved_at DATETIME,
+                    note TEXT,
                     FOREIGN KEY (feed_id) REFERENCES feeds(id) ON DELETE CASCADE,
                     UNIQUE(feed_id, guid)
                 )
             """)
+
+            # Add columns for existing databases (migration)
+            # These will silently fail if columns already exist
+            try:
+                conn.execute("ALTER TABLE feed_items ADD COLUMN viewed_at DATETIME")
+            except Exception:
+                pass
+            try:
+                conn.execute("ALTER TABLE feed_items ADD COLUMN saved_at DATETIME")
+            except Exception:
+                pass
+            try:
+                conn.execute("ALTER TABLE feed_items ADD COLUMN note TEXT")
+            except Exception:
+                pass
 
     # ==================== Feed CRUD Operations ====================
 
@@ -203,25 +221,32 @@ class RSSDatabase:
             # Duplicate item (unique constraint on feed_id, guid)
             return None
 
-    def get_items_by_feed(self, feed_id: int, limit: int = 50) -> list[dict]:
+    def get_items_by_feed(
+        self,
+        feed_id: int,
+        limit: int = 50,
+        include_viewed: bool = True
+    ) -> list[dict]:
         """Get all items for a feed.
 
         Args:
             feed_id: The feed ID
             limit: Maximum number of items to return (default: 50)
+            include_viewed: Whether to include viewed items (default: True)
 
         Returns:
             list[dict]: List of feed items as dictionaries
         """
-        cursor = self.db.execute(
-            """
-            SELECT * FROM feed_items
-            WHERE feed_id = ?
-            ORDER BY published_at DESC
-            LIMIT ?
-            """,
-            (feed_id, limit)
-        )
+        query = "SELECT * FROM feed_items WHERE feed_id = ?"
+        params = [feed_id]
+
+        if not include_viewed:
+            query += " AND viewed_at IS NULL"
+
+        query += " ORDER BY published_at DESC LIMIT ?"
+        params.append(limit)
+
+        cursor = self.db.execute(query, params)
         return [dict(row) for row in cursor.fetchall()]
 
     def clear_items(self, feed_id: int) -> None:
@@ -305,3 +330,92 @@ class RSSDatabase:
         )
         row = cursor.fetchone()
         return row["count"] if row else 0
+
+    # ==================== Item View/Save Operations ====================
+
+    def mark_viewed(self, item_id: int) -> None:
+        """Mark an item as viewed.
+
+        Args:
+            item_id: The item ID
+        """
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE feed_items SET viewed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (item_id,)
+            )
+
+    def save_item(self, item_id: int, note: Optional[str] = None) -> None:
+        """Save an item with an optional note.
+
+        Args:
+            item_id: The item ID
+            note: Optional note to attach to the saved item
+        """
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE feed_items SET saved_at = CURRENT_TIMESTAMP, note = ? WHERE id = ?",
+                (note, item_id)
+            )
+
+    def unsave_item(self, item_id: int) -> None:
+        """Remove saved status from an item.
+
+        Args:
+            item_id: The item ID
+        """
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE feed_items SET saved_at = NULL, note = NULL WHERE id = ?",
+                (item_id,)
+            )
+
+    def update_note(self, item_id: int, note: Optional[str]) -> None:
+        """Update the note on a saved item.
+
+        Args:
+            item_id: The item ID
+            note: The new note (or None to clear)
+        """
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE feed_items SET note = ? WHERE id = ?",
+                (note, item_id)
+            )
+
+    def get_saved_items(self) -> list[dict]:
+        """Get all saved items across all feeds.
+
+        Returns:
+            list[dict]: List of saved feed items with feed title
+        """
+        cursor = self.db.execute(
+            """
+            SELECT fi.*, f.title as feed_title
+            FROM feed_items fi
+            JOIN feeds f ON fi.feed_id = f.id
+            WHERE fi.saved_at IS NOT NULL
+            ORDER BY fi.saved_at DESC
+            """
+        )
+        return [dict(row) for row in cursor.fetchall()]
+
+    def cleanup_old_items(self, days: int = 7) -> int:
+        """Delete old items that are not saved.
+
+        Args:
+            days: Delete items older than this many days (default: 7)
+
+        Returns:
+            int: Number of items deleted
+        """
+        with self.db.transaction() as conn:
+            cursor = conn.execute(
+                """
+                DELETE FROM feed_items
+                WHERE saved_at IS NULL
+                AND created_at < datetime('now', '-' || ? || ' days')
+                """,
+                (days,)
+            )
+            return cursor.rowcount

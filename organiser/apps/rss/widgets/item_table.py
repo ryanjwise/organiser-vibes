@@ -14,8 +14,8 @@ class ItemTable(DataTable):
 
     def on_mount(self) -> None:
         """Called when the widget is mounted."""
-        # Add columns - title is wider to fit longer article names
-        self.add_column("Title", key="title", width=80)
+        # Add columns with max widths to prevent horizontal scrolling
+        self.add_column("Title", key="title", width=100)
         self.add_column("Published", key="published", width=18)
 
         # Enable cursor and zebra stripes
@@ -33,10 +33,15 @@ class ItemTable(DataTable):
 
         # Add items to table
         for item in items:
-            # Truncate title only if very long
             title = item.title
-            if len(title) > 80:
-                title = title[:77] + "..."
+
+            # Add saved indicator
+            if item.is_saved:
+                title = "[S] " + title
+
+            # Truncate title to fit column width
+            if len(title) > 97:
+                title = title[:94] + "..."
 
             # Add row with item ID as key
             self.add_row(

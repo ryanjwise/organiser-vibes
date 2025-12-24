@@ -86,6 +86,10 @@ class FeedItem:
         published_at: Publication timestamp
         guid: Unique identifier from RSS feed
         created_at: Creation timestamp
+        viewed_at: When the item was read (None if unread)
+        saved_at: When the item was saved (None if not saved)
+        note: User note for saved items
+        feed_title: Title of the parent feed (for saved items display)
     """
     id: int
     feed_id: int
@@ -96,6 +100,10 @@ class FeedItem:
     published_at: Optional[str]
     guid: str
     created_at: str
+    viewed_at: Optional[str] = None
+    saved_at: Optional[str] = None
+    note: Optional[str] = None
+    feed_title: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: dict) -> "FeedItem":
@@ -116,7 +124,11 @@ class FeedItem:
             content=data.get("content"),
             published_at=data.get("published_at"),
             guid=data["guid"],
-            created_at=data["created_at"]
+            created_at=data["created_at"],
+            viewed_at=data.get("viewed_at"),
+            saved_at=data.get("saved_at"),
+            note=data.get("note"),
+            feed_title=data.get("feed_title")
         )
 
     def to_dict(self) -> dict:
@@ -134,8 +146,30 @@ class FeedItem:
             "content": self.content,
             "published_at": self.published_at,
             "guid": self.guid,
-            "created_at": self.created_at
+            "created_at": self.created_at,
+            "viewed_at": self.viewed_at,
+            "saved_at": self.saved_at,
+            "note": self.note,
+            "feed_title": self.feed_title
         }
+
+    @property
+    def is_viewed(self) -> bool:
+        """Check if item has been viewed.
+
+        Returns:
+            bool: True if item has been viewed
+        """
+        return self.viewed_at is not None
+
+    @property
+    def is_saved(self) -> bool:
+        """Check if item is saved.
+
+        Returns:
+            bool: True if item is saved
+        """
+        return self.saved_at is not None
 
     @property
     def display_date(self) -> str:

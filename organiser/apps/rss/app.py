@@ -20,6 +20,7 @@ from organiser.apps.rss.widgets.feed_details import FeedDetails
 from organiser.apps.rss.widgets.feed_form import FeedForm
 from organiser.apps.rss.widgets.feed_table import FeedTable
 from organiser.apps.rss.widgets.item_table import ItemTable
+from organiser.apps.rss.widgets.save_note import SaveNoteModal
 
 
 class ReaderScreen(ModalScreen[None]):
@@ -30,6 +31,7 @@ class ReaderScreen(ModalScreen[None]):
 
     BINDINGS = [
         Binding("o", "open_browser", "Open in Browser", priority=True),
+        Binding("b", "save_item", "Bookmark", priority=True),
         Binding("escape", "close", "Close", priority=True),
         Binding("q", "close", "Close", show=False),
     ]
@@ -40,7 +42,9 @@ class ReaderScreen(ModalScreen[None]):
     }
 
     ReaderScreen > VerticalScroll {
-        width: 90%;
+        width: 95%;
+        min-width: 80;
+        max-width: 120;
         height: 90%;
         border: thick $primary;
         background: $surface;
@@ -63,14 +67,16 @@ class ReaderScreen(ModalScreen[None]):
     }
     """
 
-    def __init__(self, item: FeedItem):
+    def __init__(self, item: FeedItem, db: Optional[RSSDatabase] = None):
         """Initialize the reader screen.
 
         Args:
             item: The feed item to display
+            db: Database instance for saving (optional)
         """
         super().__init__()
         self.item = item
+        self.db = db
 
     def compose(self) -> ComposeResult:
         """Compose the reader screen."""
@@ -113,6 +119,28 @@ class ReaderScreen(ModalScreen[None]):
         """Open the article in browser."""
         webbrowser.open(self.item.link)
 
+    def action_save_item(self) -> None:
+        """Save the current item with an optional note."""
+        if not self.db:
+            self.notify("Cannot save from this context", severity="warning")
+            return
+
+        if self.item.is_saved:
+            self.notify("Item is already saved", severity="information")
+            return
+
+        item = self.item
+        db = self.db
+
+        def handle_save(note: Optional[str]) -> None:
+            if note is not None:  # None means cancelled
+                db.save_item(item.id, note if note else None)
+                item.saved_at = "now"
+                item.note = note if note else None
+                self.notify("Item saved", severity="information")
+
+        self.app.push_screen(SaveNoteModal(item.title), handle_save)
+
     def action_close(self) -> None:
         """Close the reader screen."""
         self.dismiss(None)
@@ -127,6 +155,8 @@ class ItemListScreen(ModalScreen[None]):
     BINDINGS = [
         Binding("enter", "read_item", "Read", priority=True),
         Binding("o", "open_browser", "Browser", priority=True),
+        Binding("b", "save_item", "Bookmark", priority=True),
+        Binding("a", "toggle_viewed", "Show All", priority=True),
         Binding("escape", "close", "Close", priority=True),
         Binding("q", "close", "Close", show=False),
         Binding("j", "move_down", "Down", show=False),
@@ -141,8 +171,10 @@ class ItemListScreen(ModalScreen[None]):
     }
 
     ItemListScreen > VerticalScroll {
-        width: 90%;
-        height: 80%;
+        width: 95%;
+        min-width: 80;
+        max-width: 150;
+        height: 85%;
         border: thick $primary;
         background: $surface;
     }
@@ -154,40 +186,68 @@ class ItemListScreen(ModalScreen[None]):
         text-style: bold;
     }
 
-    ItemListScreen #hint-label {
+    ItemListScreen #filter-label {
         padding: 0 2;
         color: $text-muted;
     }
 
     ItemListScreen ItemTable {
         height: 100%;
+        width: 100%;
     }
     """
 
-    def __init__(self, feed: Feed, items: list[FeedItem]):
+    def __init__(self, feed: Feed, all_items: list[FeedItem], db: RSSDatabase):
         """Initialize the item list screen.
 
         Args:
             feed: The parent feed
-            items: List of items to display
+            all_items: List of all items for this feed
+            db: Database instance for marking viewed/saved
         """
         super().__init__()
         self.feed = feed
-        self.items = items
-        self._items_by_id: dict[int, FeedItem] = {item.id: item for item in items}
+        self.all_items = all_items
+        self.db = db
+        self.show_viewed = False
+        self._update_displayed_items()
+
+    def _update_displayed_items(self) -> None:
+        """Update the list of items to display based on filter."""
+        if self.show_viewed:
+            self.items = self.all_items
+        else:
+            self.items = [item for item in self.all_items if not item.is_viewed]
 
     def compose(self) -> ComposeResult:
         """Compose the item list screen."""
         with VerticalScroll():
             yield Label(f"Feed: {self.feed.display_title}", id="header-label")
+            yield Label("", id="filter-label")
             yield ItemTable(id="item-table")
         yield Footer()
 
     def on_mount(self) -> None:
         """Called when screen is mounted."""
+        self._refresh_display()
+
+    def _refresh_display(self) -> None:
+        """Refresh the item display."""
+        self._update_displayed_items()
         table = self.query_one(ItemTable)
         table.populate(self.items)
         table.focus()
+        self._update_filter_label()
+
+    def _update_filter_label(self) -> None:
+        """Update the filter status label."""
+        label = self.query_one("#filter-label", Label)
+        total = len(self.all_items)
+        unviewed = len([i for i in self.all_items if not i.is_viewed])
+        if self.show_viewed:
+            label.update(f"Showing all {total} items (press 'a' to hide viewed)")
+        else:
+            label.update(f"Showing {unviewed} unviewed of {total} (press 'a' to show all)")
 
     def _get_selected_item(self) -> Optional[FeedItem]:
         """Get the currently selected item."""
@@ -200,16 +260,49 @@ class ItemListScreen(ModalScreen[None]):
         return None
 
     def action_read_item(self) -> None:
-        """Open the selected item in reader."""
+        """Open the selected item in reader and mark as viewed."""
         item = self._get_selected_item()
         if item:
-            self.app.push_screen(ReaderScreen(item))
+            # Mark as viewed
+            if not item.is_viewed:
+                self.db.mark_viewed(item.id)
+                item.viewed_at = "now"  # Update local state
+            self.app.push_screen(ReaderScreen(item, self.db))
 
     def action_open_browser(self) -> None:
-        """Open the selected item in browser."""
+        """Open the selected item in browser and mark as viewed."""
         item = self._get_selected_item()
         if item:
+            # Mark as viewed
+            if not item.is_viewed:
+                self.db.mark_viewed(item.id)
+                item.viewed_at = "now"
             webbrowser.open(item.link)
+
+    def action_save_item(self) -> None:
+        """Save the selected item with an optional note."""
+        item = self._get_selected_item()
+        if not item:
+            return
+
+        if item.is_saved:
+            self.app.notify("Item is already saved", severity="information")
+            return
+
+        def handle_save(note: Optional[str]) -> None:
+            if note is not None:  # None means cancelled
+                self.db.save_item(item.id, note if note else None)
+                item.saved_at = "now"
+                item.note = note if note else None
+                self.app.notify("Item saved", severity="information")
+                self._refresh_display()
+
+        self.app.push_screen(SaveNoteModal(item.title), handle_save)
+
+    def action_toggle_viewed(self) -> None:
+        """Toggle showing/hiding viewed items."""
+        self.show_viewed = not self.show_viewed
+        self._refresh_display()
 
     def action_close(self) -> None:
         """Close the item list screen."""
@@ -236,6 +329,207 @@ class ItemListScreen(ModalScreen[None]):
     def action_move_bottom(self) -> None:
         """Move cursor to bottom."""
         table = self.query_one(ItemTable)
+        if table.row_count > 0:
+            table.move_cursor(row=table.row_count - 1)
+
+
+class SavedItemsScreen(ModalScreen[None]):
+    """Modal screen for displaying saved items across all feeds."""
+
+    BINDINGS = [
+        Binding("enter", "read_item", "Read", priority=True),
+        Binding("o", "open_browser", "Browser", priority=True),
+        Binding("e", "edit_note", "Edit Note", priority=True),
+        Binding("u", "unsave_item", "Unsave", priority=True),
+        Binding("escape", "close", "Close", priority=True),
+        Binding("q", "close", "Close", show=False),
+        Binding("j", "move_down", "Down", show=False),
+        Binding("k", "move_up", "Up", show=False),
+        Binding("g", "move_top", "Top", show=False),
+        Binding("G", "move_bottom", "Bottom", show=False),
+    ]
+
+    DEFAULT_CSS = """
+    SavedItemsScreen {
+        align: center middle;
+    }
+
+    SavedItemsScreen > VerticalScroll {
+        width: 95%;
+        min-width: 80;
+        max-width: 150;
+        height: 85%;
+        border: thick $primary;
+        background: $surface;
+    }
+
+    SavedItemsScreen #header-label {
+        padding: 1 2;
+        background: $primary;
+        color: $text;
+        text-style: bold;
+    }
+
+    SavedItemsScreen #count-label {
+        padding: 0 2;
+        color: $text-muted;
+    }
+
+    SavedItemsScreen DataTable {
+        height: 100%;
+        width: 100%;
+    }
+    """
+
+    def __init__(self, items: list[FeedItem], db: RSSDatabase):
+        """Initialize the saved items screen.
+
+        Args:
+            items: List of saved items
+            db: Database instance for operations
+        """
+        super().__init__()
+        self.items = items
+        self.db = db
+
+    def compose(self) -> ComposeResult:
+        """Compose the saved items screen."""
+        from textual.widgets import DataTable
+        with VerticalScroll():
+            yield Label("Saved Items", id="header-label")
+            yield Label(f"{len(self.items)} saved items", id="count-label")
+            yield DataTable(id="saved-table")
+        yield Footer()
+
+    def on_mount(self) -> None:
+        """Called when screen is mounted."""
+        from textual.widgets import DataTable
+        table = self.query_one("#saved-table", DataTable)
+        # Set max widths to prevent horizontal scrolling
+        table.add_column("Title", key="title", width=60)
+        table.add_column("Feed", key="feed", width=20)
+        table.add_column("Saved", key="saved", width=12)
+        table.add_column("Note", key="note", width=30)
+        table.cursor_type = "row"
+        table.zebra_stripes = True
+        self._populate_table()
+        table.focus()
+
+    def _populate_table(self) -> None:
+        """Populate the table with saved items."""
+        from textual.widgets import DataTable
+        from organiser.apps.rss.models import format_date
+        table = self.query_one("#saved-table", DataTable)
+        table.clear()
+
+        for item in self.items:
+            # Truncate to fit column widths
+            title = item.title
+            if len(title) > 57:
+                title = title[:54] + "..."
+
+            feed = item.feed_title or "Unknown"
+            if len(feed) > 17:
+                feed = feed[:14] + "..."
+
+            # Format saved date (just the date part)
+            saved_date = ""
+            if item.saved_at:
+                formatted = format_date(item.saved_at)
+                if formatted != "Unknown":
+                    saved_date = formatted[:10]  # Just YYYY-MM-DD
+
+            note = item.note or ""
+            if len(note) > 27:
+                note = note[:24] + "..."
+
+            table.add_row(title, feed, saved_date, note, key=str(item.id))
+
+        # Update count
+        label = self.query_one("#count-label", Label)
+        label.update(f"{len(self.items)} saved items")
+
+    def _get_selected_item(self) -> Optional[FeedItem]:
+        """Get the currently selected item."""
+        from textual.widgets import DataTable
+        table = self.query_one("#saved-table", DataTable)
+        if table.cursor_row < 0 or table.row_count == 0:
+            return None
+        cursor_row = table.cursor_row
+        if cursor_row < len(self.items):
+            return self.items[cursor_row]
+        return None
+
+    def action_read_item(self) -> None:
+        """Open the selected item in reader."""
+        item = self._get_selected_item()
+        if item:
+            self.app.push_screen(ReaderScreen(item, self.db))
+
+    def action_open_browser(self) -> None:
+        """Open the selected item in browser."""
+        item = self._get_selected_item()
+        if item:
+            webbrowser.open(item.link)
+
+    def action_edit_note(self) -> None:
+        """Edit the note for the selected item."""
+        item = self._get_selected_item()
+        if not item:
+            return
+
+        def handle_edit(note: Optional[str]) -> None:
+            if note is not None:  # None means cancelled
+                self.db.update_note(item.id, note if note else None)
+                item.note = note if note else None
+                self.app.notify("Note updated", severity="information")
+                self._populate_table()
+
+        self.app.push_screen(
+            SaveNoteModal(item.title, existing_note=item.note, edit_mode=True),
+            handle_edit
+        )
+
+    def action_unsave_item(self) -> None:
+        """Remove the saved status from the selected item."""
+        item = self._get_selected_item()
+        if not item:
+            return
+
+        self.db.unsave_item(item.id)
+        self.items.remove(item)
+        self.app.notify("Item unsaved", severity="information")
+        self._populate_table()
+
+    def action_close(self) -> None:
+        """Close the saved items screen."""
+        self.dismiss(None)
+
+    def action_move_down(self) -> None:
+        """Move cursor down."""
+        from textual.widgets import DataTable
+        table = self.query_one("#saved-table", DataTable)
+        if table.row_count > 0:
+            table.action_cursor_down()
+
+    def action_move_up(self) -> None:
+        """Move cursor up."""
+        from textual.widgets import DataTable
+        table = self.query_one("#saved-table", DataTable)
+        if table.row_count > 0:
+            table.action_cursor_up()
+
+    def action_move_top(self) -> None:
+        """Move cursor to top."""
+        from textual.widgets import DataTable
+        table = self.query_one("#saved-table", DataTable)
+        if table.row_count > 0:
+            table.move_cursor(row=0)
+
+    def action_move_bottom(self) -> None:
+        """Move cursor to bottom."""
+        from textual.widgets import DataTable
+        table = self.query_one("#saved-table", DataTable)
         if table.row_count > 0:
             table.move_cursor(row=table.row_count - 1)
 
@@ -270,6 +564,7 @@ class RSSApp(App):
         Binding("d", "delete_feed", "Delete", priority=True),
         Binding("i", "feed_details", "Info", priority=True),
         Binding("v", "view_items", "View Items", priority=True),
+        Binding("s", "saved_items", "Saved", priority=True),
         Binding("r", "refresh_feed", "Refresh", priority=True),
         Binding("R", "refresh_all", "Refresh All", priority=True),
         Binding("q", "quit", "Quit", priority=True),
@@ -305,6 +600,11 @@ class RSSApp(App):
         """Called when the app is mounted."""
         self.title = "Organiser - RSS Reader"
         self.sub_title = "Manage your feeds"
+
+        # Cleanup old items on startup
+        deleted = self.db.cleanup_old_items(days=7)
+        if deleted > 0:
+            self.notify(f"Cleaned up {deleted} old item{'s' if deleted != 1 else ''}", severity="information")
 
         self.load_feeds()
 
@@ -459,6 +759,34 @@ class RSSApp(App):
         # Load items and show screen
         self._view_items_worker(feed_id)
 
+    def action_saved_items(self) -> None:
+        """View all saved items across feeds."""
+        if not self._on_main_screen():
+            return
+        self._load_saved_items_worker()
+
+    @work(thread=True)
+    def _load_saved_items_worker(self) -> None:
+        """Load saved items in background thread."""
+        try:
+            items_data = self.db.get_saved_items()
+            if not items_data:
+                self.call_from_thread(
+                    self.notify,
+                    "No saved items",
+                    severity="information"
+                )
+                return
+
+            items = [FeedItem.from_dict(data) for data in items_data]
+            self.call_from_thread(self._show_saved_items_screen, items)
+        except Exception as e:
+            self.call_from_thread(self.notify, f"Failed to load saved items: {e}", severity="error")
+
+    def _show_saved_items_screen(self, items: list[FeedItem]) -> None:
+        """Show the saved items screen (runs in main thread)."""
+        self.push_screen(SavedItemsScreen(items, self.db))
+
     @work(thread=True)
     def _view_items_worker(self, feed_id: int) -> None:
         """Load items for a feed in background thread."""
@@ -486,7 +814,7 @@ class RSSApp(App):
 
     def _show_items_screen(self, feed: Feed, items: list[FeedItem]) -> None:
         """Show the items screen (runs in main thread)."""
-        self.push_screen(ItemListScreen(feed, items))
+        self.push_screen(ItemListScreen(feed, items, self.db))
 
     def action_refresh_feed(self) -> None:
         """Refresh the selected feed."""
