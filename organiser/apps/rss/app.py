@@ -10,25 +10,123 @@ from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Header, Label
+from textual.widgets import Footer, Header, Label, Static
 
 from organiser.apps.rss.database import RSSDatabase
 from organiser.apps.rss.models import Feed, FeedItem
 from organiser.apps.rss.parser import FeedParser
 from organiser.apps.rss.widgets.confirm_delete import ConfirmDelete
+from organiser.apps.rss.widgets.feed_details import FeedDetails
 from organiser.apps.rss.widgets.feed_form import FeedForm
 from organiser.apps.rss.widgets.feed_table import FeedTable
 from organiser.apps.rss.widgets.item_table import ItemTable
 
 
-class ItemListScreen(ModalScreen[None]):
-    """Modal screen for displaying feed items.
+class ReaderScreen(ModalScreen[None]):
+    """Modal screen for reading article content.
 
-    Shows items from a selected feed and allows opening them in a browser.
+    Displays the full content of a feed item with the ability to open in browser.
     """
 
     BINDINGS = [
-        Binding("o", "open_item", "Open in Browser", priority=True),
+        Binding("o", "open_browser", "Open in Browser", priority=True),
+        Binding("escape", "close", "Close", priority=True),
+        Binding("q", "close", "Close", show=False),
+    ]
+
+    DEFAULT_CSS = """
+    ReaderScreen {
+        align: center middle;
+    }
+
+    ReaderScreen > VerticalScroll {
+        width: 90%;
+        height: 90%;
+        border: thick $primary;
+        background: $surface;
+        padding: 1 2;
+    }
+
+    ReaderScreen #article-title {
+        text-style: bold;
+        color: $primary;
+        margin-bottom: 1;
+    }
+
+    ReaderScreen #article-meta {
+        color: $text-muted;
+        margin-bottom: 1;
+    }
+
+    ReaderScreen #article-content {
+        margin-top: 1;
+    }
+    """
+
+    def __init__(self, item: FeedItem):
+        """Initialize the reader screen.
+
+        Args:
+            item: The feed item to display
+        """
+        super().__init__()
+        self.item = item
+
+    def compose(self) -> ComposeResult:
+        """Compose the reader screen."""
+        with VerticalScroll():
+            yield Label(self.item.title, id="article-title")
+            yield Label(self.item.display_date, id="article-meta")
+            # Use content if available, fall back to description
+            content = self.item.content or self.item.description or "No content available."
+            # Strip HTML tags for basic display (simple approach)
+            content = self._strip_html(content)
+            yield Static(content, id="article-content")
+        yield Footer()
+
+    def _strip_html(self, html: str) -> str:
+        """Strip HTML tags for plain text display.
+
+        Args:
+            html: HTML content
+
+        Returns:
+            str: Plain text content
+        """
+        import re
+        # Remove HTML tags
+        text = re.sub(r'<[^>]+>', '', html)
+        # Decode common HTML entities
+        text = text.replace('&nbsp;', ' ')
+        text = text.replace('&amp;', '&')
+        text = text.replace('&lt;', '<')
+        text = text.replace('&gt;', '>')
+        text = text.replace('&quot;', '"')
+        text = text.replace('&#39;', "'")
+        # Normalize whitespace
+        text = re.sub(r'\s+', ' ', text)
+        # Add paragraph breaks
+        text = text.replace('. ', '.\n\n')
+        return text.strip()
+
+    def action_open_browser(self) -> None:
+        """Open the article in browser."""
+        webbrowser.open(self.item.link)
+
+    def action_close(self) -> None:
+        """Close the reader screen."""
+        self.dismiss(None)
+
+
+class ItemListScreen(ModalScreen[None]):
+    """Modal screen for displaying feed items.
+
+    Shows items from a selected feed and allows reading or opening in browser.
+    """
+
+    BINDINGS = [
+        Binding("enter", "read_item", "Read", priority=True),
+        Binding("o", "open_browser", "Browser", priority=True),
         Binding("escape", "close", "Close", priority=True),
         Binding("q", "close", "Close", show=False),
         Binding("j", "move_down", "Down", show=False),
@@ -82,8 +180,8 @@ class ItemListScreen(ModalScreen[None]):
         """Compose the item list screen."""
         with VerticalScroll():
             yield Label(f"Feed: {self.feed.display_title}", id="header-label")
-            yield Label("Press Enter to open in browser, Escape to close", id="hint-label")
             yield ItemTable(id="item-table")
+        yield Footer()
 
     def on_mount(self) -> None:
         """Called when screen is mounted."""
@@ -91,26 +189,27 @@ class ItemListScreen(ModalScreen[None]):
         table.populate(self.items)
         table.focus()
 
-    @on(ItemTable.RowSelected)
-    def on_item_selected(self, event: ItemTable.RowSelected) -> None:
-        """Handle Enter key on a row - open item in browser."""
-        self.action_open_item()
-
-    def action_open_item(self) -> None:
-        """Open the selected item in browser."""
+    def _get_selected_item(self) -> Optional[FeedItem]:
+        """Get the currently selected item."""
         table = self.query_one(ItemTable)
-
         if table.cursor_row < 0 or table.row_count == 0:
-            return
+            return None
+        cursor_row = table.cursor_row
+        if cursor_row < len(self.items):
+            return self.items[cursor_row]
+        return None
 
-        # Get the row key (item ID)
-        row_key = table.get_row_at(table.cursor_row)
-        if row_key:
-            # The key is stored in the row, we need to find the item
-            cursor_row = table.cursor_row
-            if cursor_row < len(self.items):
-                item = self.items[cursor_row]
-                webbrowser.open(item.link)
+    def action_read_item(self) -> None:
+        """Open the selected item in reader."""
+        item = self._get_selected_item()
+        if item:
+            self.app.push_screen(ReaderScreen(item))
+
+    def action_open_browser(self) -> None:
+        """Open the selected item in browser."""
+        item = self._get_selected_item()
+        if item:
+            webbrowser.open(item.link)
 
     def action_close(self) -> None:
         """Close the item list screen."""
@@ -169,6 +268,7 @@ class RSSApp(App):
         Binding("n", "new_feed", "New", priority=True),
         Binding("e", "edit_feed", "Edit", priority=True),
         Binding("d", "delete_feed", "Delete", priority=True),
+        Binding("i", "feed_details", "Info", priority=True),
         Binding("v", "view_items", "View Items", priority=True),
         Binding("r", "refresh_feed", "Refresh", priority=True),
         Binding("R", "refresh_all", "Refresh All", priority=True),
@@ -258,12 +358,20 @@ class RSSApp(App):
         count = len(feeds)
         self.sub_title = f"{count} feed{'s' if count != 1 else ''}"
 
+    def _on_main_screen(self) -> bool:
+        """Check if we're on the main screen (no modals open)."""
+        return len(self.screen_stack) == 1
+
     def action_new_feed(self) -> None:
         """Show the form to create a new feed."""
+        if not self._on_main_screen():
+            return
         self.push_screen(FeedForm(title="Add New Feed"), self.handle_feed_created)
 
     def action_edit_feed(self) -> None:
         """Show the form to edit the selected feed."""
+        if not self._on_main_screen():
+            return
         table = self.query_one(FeedTable)
 
         if table.cursor_row < 0 or table.row_count == 0:
@@ -285,6 +393,8 @@ class RSSApp(App):
 
     def action_delete_feed(self) -> None:
         """Delete the selected feed with confirmation."""
+        if not self._on_main_screen():
+            return
         table = self.query_one(FeedTable)
 
         if table.cursor_row < 0 or table.row_count == 0:
@@ -310,8 +420,33 @@ class RSSApp(App):
             handle_confirm
         )
 
+    def action_feed_details(self) -> None:
+        """Show details for the selected feed."""
+        if not self._on_main_screen():
+            return
+        table = self.query_one(FeedTable)
+
+        if table.cursor_row < 0 or table.row_count == 0:
+            self.notify("No feed selected", severity="warning")
+            return
+
+        row_key = table.get_row_at(table.cursor_row)
+        feed_id = int(row_key[0])
+
+        feed_data = self.db.find(feed_id)
+        if not feed_data:
+            self.notify("Feed not found", severity="error")
+            return
+
+        feed = Feed.from_dict(feed_data)
+        item_count = self._item_counts.get(feed_id, 0)
+
+        self.push_screen(FeedDetails(feed, item_count))
+
     def action_view_items(self) -> None:
         """View items for the selected feed."""
+        if not self._on_main_screen():
+            return
         table = self.query_one(FeedTable)
 
         if table.cursor_row < 0 or table.row_count == 0:
@@ -355,6 +490,8 @@ class RSSApp(App):
 
     def action_refresh_feed(self) -> None:
         """Refresh the selected feed."""
+        if not self._on_main_screen():
+            return
         table = self.query_one(FeedTable)
 
         if table.cursor_row < 0 or table.row_count == 0:
@@ -369,6 +506,8 @@ class RSSApp(App):
 
     def action_refresh_all(self) -> None:
         """Refresh all feeds."""
+        if not self._on_main_screen():
+            return
         feeds_data = self.db.get_all()
         if not feeds_data:
             self.notify("No feeds to refresh", severity="warning")
