@@ -2,6 +2,13 @@
 
 A personal productivity suite built with Python and Textual TUI framework.
 
+## Intent
+
+This is a 100% Vibe coded application. A am using it as a catalyst to test AI agent code generation abilities with a relatively simple application and feature set.
+My goal is to determnine the strenghts and weakness' of these AI Agents and identify good workflows to take forward into other applications.
+
+With the exception of this README section, the entire project is AI generated. I have not written the code, I do not review the code, I do not debug the code. Any feature work, debugging, and research is undertaken using LLM's and MCP gateways. I may offer guidance on technologies to choose, and at times suggest sweeping changes, but I do so without digging into the codebase.
+
 ## Purpose
 
 This project is a multi-app productivity tool featuring a todo manager with comprehensive search, filter, and CRUD operations. Built to explore modern Python TUI development with Textual.
@@ -9,6 +16,7 @@ This project is a multi-app productivity tool featuring a todo manager with comp
 ## Features
 
 ### Todo App
+
 - **Full CRUD Operations**: Create, read, update, and delete todos with modal forms
 - **Advanced Filtering**: Real-time search by ID, title, or description
 - **Status Management**: Filter by pending, in progress, or completed
@@ -97,6 +105,7 @@ pytest tests/ -v
 ## Development
 
 This project uses:
+
 - **Textual**: Modern TUI framework with reactive components
 - **SQLite**: Lightweight database with singleton pattern
 - **pytest**: Comprehensive test suite
