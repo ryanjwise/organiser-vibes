@@ -1,0 +1,33 @@
+/* Launcher app styles */
+
+#welcome-message {
+    content-align: center middle;
+    text-style: bold;
+    color: $primary;
+    margin: 1 0;
+    padding: 1 0;
+}
+
+#subtitle {
+    content-align: center middle;
+    margin: 0 0 1 0;
+}
+
+#app-list {
+    width: 100%;
+    height: auto;
+    margin: 1 2;
+    border: solid $primary;
+}
+
+#app-list > ListItem {
+    padding: 1 2;
+}
+
+#app-list > ListItem > Label {
+    width: 100%;
+}
+
+#app-list > ListItem:hover {
+    background: $surface;
+}

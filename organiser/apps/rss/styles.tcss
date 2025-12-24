@@ -1,0 +1,15 @@
+/* RSS Reader app styles */
+
+/* Feed table styling */
+#feed-table {
+    height: 100%;
+    margin: 0 1;
+}
+
+/* Empty state message */
+.empty-message {
+    content-align: center middle;
+    text-align: center;
+    padding: 2;
+    color: $text-muted;
+}

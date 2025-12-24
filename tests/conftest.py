@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from organiser.apps.rss.database import RSSDatabase
 from organiser.apps.todos.database import TodoDatabase
 from organiser.core.database import Database
 
@@ -54,4 +55,51 @@ def sample_todos(todo_db):
     return {
         "ids": [id1, id2, id3],
         "db": todo_db
+    }
+
+
+@pytest.fixture
+def rss_db(temp_db):
+    """RSSDatabase instance with temporary database.
+
+    Provides a clean RSSDatabase instance for each test with an empty database.
+    """
+    db = RSSDatabase(temp_db)
+    yield db
+    # Clean up
+    db.db.close()
+    # Reset singleton for next test
+    Database._instance = None
+
+
+@pytest.fixture
+def sample_feeds(rss_db):
+    """Create sample feeds for testing.
+
+    Creates two feeds with sample items.
+    """
+    id1 = rss_db.create("https://example.com/feed1.xml", "Tech News")
+    id2 = rss_db.create("https://example.com/feed2.xml", "Python Blog")
+
+    # Add some items to the first feed
+    rss_db.create_item(
+        feed_id=id1,
+        title="Article 1",
+        link="https://example.com/article1",
+        guid="guid-1",
+        description="Description 1",
+        published_at="2024-01-01T12:00:00"
+    )
+    rss_db.create_item(
+        feed_id=id1,
+        title="Article 2",
+        link="https://example.com/article2",
+        guid="guid-2",
+        description="Description 2",
+        published_at="2024-01-02T12:00:00"
+    )
+
+    return {
+        "ids": [id1, id2],
+        "db": rss_db
     }

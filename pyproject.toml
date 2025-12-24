@@ -9,6 +9,7 @@ description = "A multi-app personal productivity suite built with Textual"
 requires-python = ">=3.11"
 dependencies = [
     "textual>=0.90.0",
+    "feedparser>=6.0.0",
 ]
 
 [project.optional-dependencies]
