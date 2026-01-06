@@ -4,6 +4,7 @@
 This launches the app launcher which allows selecting between multiple apps.
 """
 
+from organiser.apps.routines.app import RoutinesApp
 from organiser.apps.rss.app import RSSApp
 from organiser.apps.todos.app import TodoApp
 from organiser.core.app_registry import AppInfo, register_app
@@ -30,6 +31,16 @@ def main():
             description="Subscribe to and read RSS feeds",
             app_class=RSSApp,
             icon="📰"
+        )
+    )
+
+    register_app(
+        "routines",
+        AppInfo(
+            name="Routines",
+            description="Daily check-in and progress tracker",
+            app_class=RoutinesApp,
+            icon="🔄"
         )
     )
 

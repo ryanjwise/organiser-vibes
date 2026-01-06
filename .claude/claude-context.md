@@ -80,6 +80,98 @@ This file contains project-specific context, environment details, and convention
    - Document architectural decisions as they are made
    - Keep file references up to date
 
+## Textual Patterns & Gotchas
+
+### Thread Safety with DataTable (CRITICAL)
+
+**DataTable is NOT thread-safe.** Calling `clear()`, `add_row()`, or other mutating methods from a background worker via `call_from_thread()` can cause SEGV crashes.
+
+**Solution: Message Passing Pattern**
+
+```python
+# 1. Define a custom message
+class DataLoaded(Message):
+    def __init__(self, data: list[dict]) -> None:
+        self.data = data
+        super().__init__()
+
+# 2. Worker posts message instead of manipulating UI
+@work(thread=True)
+def _load_data_worker(self):
+    data = self.db.get_data()
+    self.post_message(self.DataLoaded(data))  # Thread-safe
+
+# 3. Handler runs on main thread
+@on(DataLoaded)
+def _handle_data_loaded(self, event: DataLoaded) -> None:
+    table = self.query_one(DataTable)
+    table.clear()  # Safe - main thread
+    for row in event.data:
+        table.add_row(...)
+```
+
+### Worker Cancellation
+
+Prevent overlapping workers that cause race conditions:
+
+```python
+def __init__(self):
+    self._load_worker = None
+
+def load_data(self):
+    if self._load_worker is not None and self._load_worker.is_running:
+        self._load_worker.cancel()
+    self._load_worker = self._load_data_worker()
+```
+
+### Deferred Focus
+
+Focus calls can fail if the widget isn't ready. Use `call_after_refresh()`:
+
+```python
+def _handle_data_loaded(self, event):
+    # ... populate table ...
+    self.call_after_refresh(self._focus_table)
+
+def _focus_table(self):
+    try:
+        self.query_one("#my-table").focus()
+    except Exception:
+        pass  # Widget may not exist
+```
+
+### Modal Binding Conflicts
+
+Parent app bindings can interfere with modal bindings. Pattern used in RSS and Routines apps:
+
+1. **Parent bindings:** NO `priority=True`
+2. **Modal bindings:** USE `priority=True`
+3. **Guard actions:** Check `_on_main_screen()` before parent actions
+
+```python
+# Parent app
+BINDINGS = [Binding("n", "new_item", "New")]  # No priority
+
+def _on_main_screen(self) -> bool:
+    return len(self.screen_stack) == 1
+
+def action_new_item(self):
+    if not self._on_main_screen():
+        return  # Don't fire when modal is open
+    # ... action logic ...
+
+# Modal
+BINDINGS = [Binding("n", "something_else", "Other", priority=True)]
+```
+
+4. **DataTable Enter key:** Use event handlers instead of bindings since DataTable consumes Enter:
+
+```python
+@on(MyTable.RowSelected)
+def on_row_selected(self, event):
+    self.action_do_something()
+```
+
 ---
 
-*Last updated: Completed migration to Python/Textual, removed all Ruby references - 2025-12-05*
+*Last updated: Added Textual thread-safety patterns from Routines app SEGV investigation - 2026-01-07*

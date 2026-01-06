@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from organiser.apps.routines.database import RoutinesDatabase
 from organiser.apps.rss.database import RSSDatabase
 from organiser.apps.todos.database import TodoDatabase
 from organiser.core.database import Database
@@ -102,4 +103,41 @@ def sample_feeds(rss_db):
     return {
         "ids": [id1, id2],
         "db": rss_db
+    }
+
+
+@pytest.fixture
+def routines_db(temp_db):
+    """RoutinesDatabase instance with temporary database.
+
+    Provides a clean RoutinesDatabase instance for each test with an empty database.
+    """
+    db = RoutinesDatabase(temp_db)
+    yield db
+    # Clean up
+    db.db.close()
+    # Reset singleton for next test
+    Database._instance = None
+
+
+@pytest.fixture
+def sample_routines(routines_db):
+    """Create sample routines for testing.
+
+    Creates a routine with three tasks:
+    - Task 1: checkbox (Wake up)
+    - Task 2: checkbox (Brush teeth)
+    - Task 3: counter (Do pushups, target: 20)
+    """
+    routine_id = routines_db.create_routine("Morning Routine", "Daily morning tasks")
+
+    # Add tasks in order
+    task1_id = routines_db.create_task(routine_id, "Wake up", "checkbox")
+    task2_id = routines_db.create_task(routine_id, "Brush teeth", "checkbox")
+    task3_id = routines_db.create_task(routine_id, "Do pushups", "counter", counter_target=20)
+
+    return {
+        "routine_id": routine_id,
+        "task_ids": [task1_id, task2_id, task3_id],
+        "db": routines_db
     }
