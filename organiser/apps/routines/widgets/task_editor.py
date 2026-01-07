@@ -8,7 +8,7 @@ from textual.containers import Container, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Label
 
-from organiser.apps.routines.widgets.confirm_delete import ConfirmDelete
+from organiser.core.widgets import ConfirmDelete
 from organiser.apps.routines.widgets.task_form import TaskForm
 
 

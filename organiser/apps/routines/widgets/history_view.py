@@ -9,7 +9,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Label
 
 from organiser.apps.routines.models import DEFAULT_CLEANUP_DAYS, Execution, calculate_progress
-from organiser.apps.routines.widgets.confirm_delete import ConfirmDelete
+from organiser.core.widgets import ConfirmDelete
 from organiser.apps.routines.widgets.execution_view import ExecutionView
 
 

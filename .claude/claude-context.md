@@ -16,11 +16,10 @@ This file contains project-specific context, environment details, and convention
 
 **Purpose:** Multi-app personal productivity suite built with Python/Textual TUI framework
 
-**Status:** Production-ready Todo app with full CRUD, search, filter, and sort functionality
-- Phase 1: Foundation ✅ Complete
-- Phase 2: Core CRUD ✅ Complete
-- Phase 3: Advanced Features ✅ Complete
-- Next: Phase 4 (UX Enhancements) or Phase 5 (Testing & Polish)
+**Status:** Multi-app suite with Todos, RSS Reader, and Routines apps
+- Todo App: Full CRUD, search, filter, and sort
+- RSS Reader: Feed management, item viewing, bookmarking
+- Routines: Daily check-in tracking with executions and history
 
 **Architecture:** Component-based with reactive state (Textual pattern)
 - Models: Business logic and data classes
@@ -32,7 +31,7 @@ This file contains project-specific context, environment details, and convention
 - Python 3.11+
 - Textual (TUI framework)
 - SQLite3 for persistence
-- pytest for testing (57 tests, 100% pass rate)
+- pytest for testing (215 tests, 100% pass rate)
 - ruff for linting/formatting
 
 ## File References
@@ -40,10 +39,13 @@ This file contains project-specific context, environment details, and convention
 - `README.md` - General project documentation and setup instructions
 - `main.py` - Application entry point
 - `organiser/` - Main Python package
-  - `core/` - Shared infrastructure (Database singleton)
+  - `core/` - Shared infrastructure
+    - `database.py` - Database singleton
+    - `widgets/` - Shared UI components (ConfirmDelete, etc.)
   - `apps/todos/` - Todo app implementation
-  - `styles/` - Global CSS styles
-- `tests/` - Test suite (57 tests covering database and models)
+  - `apps/rss/` - RSS Reader app implementation
+  - `apps/routines/` - Routines app implementation
+- `tests/` - Test suite (215 tests)
 - `pyproject.toml` - Python dependencies and project configuration
 
 ## Working Conventions
@@ -140,28 +142,44 @@ def _focus_table(self):
         pass  # Widget may not exist
 ```
 
-### Modal Binding Conflicts
+### Modal Binding Conflicts (IMPORTANT)
 
-Parent app bindings can interfere with modal bindings. Pattern used in RSS and Routines apps:
+Parent app bindings can interfere with modal bindings. This is critical for reusable modals.
 
-1. **Parent bindings:** NO `priority=True`
+**The Problem:**
+- If parent app uses `priority=True`, those bindings are processed at the App level FIRST
+- Even if the action returns early, the key event is consumed and never reaches the modal
+- Result: Modal keyboard shortcuts don't work
+
+**The Solution:**
+
+1. **Parent app bindings:** Do NOT use `priority=True`
 2. **Modal bindings:** USE `priority=True`
-3. **Guard actions:** Check `_on_main_screen()` before parent actions
+3. **Guard parent actions:** Check `_on_main_screen()` as defensive measure
 
 ```python
-# Parent app
-BINDINGS = [Binding("n", "new_item", "New")]  # No priority
+# Parent app - NO priority=True!
+BINDINGS = [
+    Binding("n", "new_item", "New"),      # No priority
+    Binding("q", "quit", "Quit"),          # No priority
+    Binding("j", "move_down", show=False), # Vim nav, no priority
+]
 
 def _on_main_screen(self) -> bool:
+    """Check if we're on the main screen (no modals open)."""
     return len(self.screen_stack) == 1
 
 def action_new_item(self):
     if not self._on_main_screen():
-        return  # Don't fire when modal is open
-    # ... action logic ...
+        return  # Defensive guard
+    self.push_screen(...)
 
-# Modal
-BINDINGS = [Binding("n", "something_else", "Other", priority=True)]
+# Modal - USE priority=True
+BINDINGS = [
+    Binding("y", "confirm", "Yes", priority=True),
+    Binding("n", "cancel", "No", priority=True),
+    Binding("escape", "cancel", "Cancel", show=False, priority=True),
+]
 ```
 
 4. **DataTable Enter key:** Use event handlers instead of bindings since DataTable consumes Enter:
@@ -172,6 +190,32 @@ def on_row_selected(self, event):
     self.action_do_something()
 ```
 
+5. **Don't bind Enter in confirmation modals:** It conflicts with button focus behavior. Use `y/n` keys instead.
+
+### Shared Widgets
+
+Reusable widgets live in `organiser/core/widgets/`:
+
+**ConfirmDelete** - Confirmation dialog for delete operations:
+```python
+from organiser.core.widgets import ConfirmDelete
+
+self.push_screen(
+    ConfirmDelete(
+        item_name="My Item",
+        item_type="todo",           # Shows as "Delete Todo?"
+        warning="Extra warning text" # Optional
+    ),
+    callback=self.handle_delete_confirmed
+)
+
+def handle_delete_confirmed(self, confirmed: bool) -> None:
+    if confirmed:
+        # Perform deletion
+```
+
+Keyboard shortcuts: `y` (confirm), `n`/`q`/`Escape` (cancel). Cancel button has default focus for safety.
+
 ---
 
-*Last updated: Added Textual thread-safety patterns from Routines app SEGV investigation - 2026-01-07*
+*Last updated: Added shared widget patterns and expanded keybinding documentation - 2026-01-07*

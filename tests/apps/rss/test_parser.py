@@ -82,7 +82,7 @@ class TestFeedParser:
             success, data, error = FeedParser.fetch_feed("https://example.com/feed.xml")
 
         assert success is False
-        assert "parsing error" in error.lower()
+        assert "feed error" in error.lower()
 
     def test_fetch_feed_network_error(self):
         """Test handling of network errors."""

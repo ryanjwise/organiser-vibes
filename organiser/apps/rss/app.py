@@ -16,7 +16,7 @@ from textual.widgets import Footer, Header, Label, Static
 from organiser.apps.rss.database import RSSDatabase
 from organiser.apps.rss.models import Feed, FeedItem
 from organiser.apps.rss.parser import FeedParser
-from organiser.apps.rss.widgets.confirm_delete import ConfirmDelete
+from organiser.core.widgets import ConfirmDelete
 from organiser.apps.rss.widgets.feed_details import FeedDetails
 from organiser.apps.rss.widgets.feed_form import FeedForm
 from organiser.apps.rss.widgets.feed_table import FeedTable
@@ -570,16 +570,17 @@ class RSSApp(App):
     CSS_PATH = Path(__file__).parent / "styles.tcss"
 
     # Keyboard bindings
+    # Note: Do NOT use priority=True here - it prevents modal screens from capturing input
     BINDINGS = [
-        Binding("n", "new_feed", "New", priority=True),
-        Binding("e", "edit_feed", "Edit", priority=True),
-        Binding("d", "delete_feed", "Delete", priority=True),
-        Binding("i", "feed_details", "Info", priority=True),
-        Binding("v", "view_items", "View Items", priority=True),
-        Binding("s", "saved_items", "Saved", priority=True),
-        Binding("r", "refresh_feed", "Refresh", priority=True),
-        Binding("R", "refresh_all", "Refresh All", priority=True),
-        Binding("q", "quit", "Quit", priority=True),
+        Binding("n", "new_feed", "New"),
+        Binding("e", "edit_feed", "Edit"),
+        Binding("d", "delete_feed", "Delete"),
+        Binding("i", "feed_details", "Info"),
+        Binding("v", "view_items", "View Items"),
+        Binding("s", "saved_items", "Saved"),
+        Binding("r", "refresh_feed", "Refresh"),
+        Binding("R", "refresh_all", "Refresh All"),
+        Binding("q", "quit", "Quit"),
         # Vim navigation bindings
         Binding("j", "move_down", "Down", show=False),
         Binding("k", "move_up", "Up", show=False),
@@ -759,13 +760,18 @@ class RSSApp(App):
             return
 
         item_count = self._item_counts.get(feed_id, 0)
+        warning = f"This will also delete {item_count} item(s)." if item_count > 0 else None
 
         def handle_confirm(confirmed: bool) -> None:
             if confirmed:
                 self.delete_feed(feed_id)
 
         self.push_screen(
-            ConfirmDelete(feed_data.get("title") or feed_data["url"], item_count),
+            ConfirmDelete(
+                item_name=feed_data.get("title") or feed_data["url"],
+                item_type="feed",
+                warning=warning
+            ),
             handle_confirm
         )
 

@@ -1,13 +1,43 @@
-"""Confirmation modal for delete operations."""
+"""Shared confirmation dialog widget for delete operations."""
 
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Container, Horizontal
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label
 
 
 class ConfirmDelete(ModalScreen[bool]):
-    """Modal to confirm deletion of an item."""
+    """Reusable confirmation dialog for delete operations.
+
+    This modal screen prompts the user to confirm a delete action.
+    Returns True if confirmed, False if cancelled.
+
+    Usage:
+        def action_delete(self):
+            self.push_screen(
+                ConfirmDelete(
+                    item_name="My Item",
+                    item_type="todo",
+                    warning="This will also delete related data."
+                ),
+                callback=self.handle_delete_confirmed
+            )
+
+        def handle_delete_confirmed(self, confirmed: bool) -> None:
+            if confirmed:
+                # Perform deletion
+                pass
+    """
+
+    # Keyboard shortcuts for quick responses
+    # Note: Enter binding omitted - it conflicts with button focus behavior
+    BINDINGS = [
+        Binding("y", "confirm", "Yes", priority=True),
+        Binding("n", "cancel", "No", priority=True),
+        Binding("escape", "cancel", "Cancel", show=False, priority=True),
+        Binding("q", "cancel", "Quit", show=False, priority=True),
+    ]
 
     DEFAULT_CSS = """
     ConfirmDelete {
@@ -54,11 +84,6 @@ class ConfirmDelete(ModalScreen[bool]):
     }
     """
 
-    BINDINGS = [
-        ("escape", "cancel", "Cancel"),
-        ("enter", "confirm", "Confirm"),
-    ]
-
     def __init__(
         self,
         item_name: str,
@@ -70,11 +95,12 @@ class ConfirmDelete(ModalScreen[bool]):
         """Initialize the confirmation dialog.
 
         Args:
-            item_name: Name of the item being deleted.
-            item_type: Type of item (e.g., "routine", "task").
-            warning: Optional warning message.
-            name: Widget name.
-            id: Widget ID.
+            item_name: Name of the item being deleted (displayed in quotes).
+            item_type: Type of item (e.g., "todo", "feed", "routine").
+                      Will be title-cased in the dialog header.
+            warning: Optional warning message displayed below the item name.
+            name: Widget name (passed to parent).
+            id: Widget ID (passed to parent).
         """
         super().__init__(name=name, id=id)
         self.item_name = item_name
@@ -90,21 +116,24 @@ class ConfirmDelete(ModalScreen[bool]):
             if self.warning:
                 yield Label(self.warning, classes="warning")
 
+            yield Label("This action cannot be undone.", classes="item-name")
+
             with Horizontal(classes="buttons"):
-                yield Button("Delete", variant="error", id="delete")
                 yield Button("Cancel", variant="default", id="cancel")
+                yield Button("Delete", variant="error", id="delete")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle button presses."""
+        event.stop()  # Prevent event from bubbling
         if event.button.id == "delete":
-            self.action_confirm()
+            self.dismiss(True)
         elif event.button.id == "cancel":
-            self.action_cancel()
+            self.dismiss(False)
 
     def action_confirm(self) -> None:
-        """Confirm deletion."""
+        """Confirm deletion (y key)."""
         self.dismiss(True)
 
     def action_cancel(self) -> None:
-        """Cancel deletion."""
+        """Cancel deletion (n/Escape/q key)."""
         self.dismiss(False)

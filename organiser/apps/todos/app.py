@@ -12,8 +12,8 @@ from textual.widgets import Footer, Header
 
 from organiser.apps.todos.database import TodoDatabase
 from organiser.apps.todos.models import Todo
-from organiser.apps.todos.widgets.confirm_delete import ConfirmDelete
 from organiser.apps.todos.widgets.filter_bar import FilterBar
+from organiser.core.widgets import ConfirmDelete
 from organiser.apps.todos.widgets.todo_form import TodoForm
 from organiser.apps.todos.widgets.todo_table import TodoTable
 
@@ -51,14 +51,15 @@ class TodoApp(App):
     CSS_PATH = Path(__file__).parent / "styles.tcss"
 
     # Keyboard bindings
+    # Note: Do NOT use priority=True here - it prevents modal screens from capturing input
     BINDINGS = [
-        Binding("n", "new_todo", "New", priority=True),
-        Binding("e", "edit_todo", "Edit", priority=True),
-        Binding("d", "delete_todo", "Delete", priority=True),
-        Binding("s", "focus_search", "Search", priority=True),
-        Binding("f", "cycle_status", "Filter Status", priority=True),
-        Binding("c", "clear_filters", "Clear Filters", priority=True),
-        Binding("q", "quit", "Quit", priority=True),
+        Binding("n", "new_todo", "New"),
+        Binding("e", "edit_todo", "Edit"),
+        Binding("d", "delete_todo", "Delete"),
+        Binding("s", "focus_search", "Search"),
+        Binding("f", "cycle_status", "Filter Status"),
+        Binding("c", "clear_filters", "Clear Filters"),
+        Binding("q", "quit", "Quit"),
         # Vim navigation bindings
         Binding("j", "move_down", "Down", show=False),
         Binding("k", "move_up", "Up", show=False),
@@ -98,6 +99,10 @@ class TodoApp(App):
         # Set focus on the table so keyboard shortcuts work immediately
         table = self.query_one(TodoTable)
         table.focus()
+
+    def _on_main_screen(self) -> bool:
+        """Check if we're on the main screen (no modals open)."""
+        return len(self.screen_stack) == 1
 
     def on_filter_bar_changed(self, message: FilterBar.Changed) -> None:
         """Handle filter bar changes.
@@ -180,10 +185,14 @@ class TodoApp(App):
 
     def action_new_todo(self) -> None:
         """Show the form to create a new todo."""
+        if not self._on_main_screen():
+            return
         self.push_screen(TodoForm(title="Create New Todo"), self.handle_todo_created)
 
     def action_edit_todo(self) -> None:
         """Show the form to edit the selected todo."""
+        if not self._on_main_screen():
+            return
         table = self.query_one(TodoTable)
 
         # Get the currently selected row
@@ -208,6 +217,8 @@ class TodoApp(App):
 
     def action_delete_todo(self) -> None:
         """Delete the selected todo with confirmation."""
+        if not self._on_main_screen():
+            return
         table = self.query_one(TodoTable)
 
         # Get the currently selected row
@@ -231,7 +242,7 @@ class TodoApp(App):
                 self.delete_todo(todo_id)
 
         self.push_screen(
-            ConfirmDelete(todo_data["title"]),
+            ConfirmDelete(item_name=todo_data["title"], item_type="todo"),
             handle_confirm
         )
 
@@ -306,16 +317,22 @@ class TodoApp(App):
 
     def action_focus_search(self) -> None:
         """Focus on the search input box."""
+        if not self._on_main_screen():
+            return
         filter_bar = self.query_one(FilterBar)
         filter_bar.focus_search()
 
     def action_cycle_status(self) -> None:
         """Cycle through status filter options."""
+        if not self._on_main_screen():
+            return
         filter_bar = self.query_one(FilterBar)
         filter_bar.cycle_status()
 
     def action_clear_filters(self) -> None:
         """Clear all active filters and reload todos."""
+        if not self._on_main_screen():
+            return
         filter_bar = self.query_one(FilterBar)
         filter_bar.clear_filters()
         self.notify("Filters cleared", severity="information")

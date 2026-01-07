@@ -12,7 +12,7 @@ from textual.widgets import DataTable, Footer, Header, Static
 
 from organiser.apps.routines.database import RoutinesDatabase
 from organiser.apps.routines.widgets.active_executions_table import ActiveExecutionsTable
-from organiser.apps.routines.widgets.confirm_delete import ConfirmDelete
+from organiser.core.widgets import ConfirmDelete
 from organiser.apps.routines.widgets.execution_view import ExecutionView
 from organiser.apps.routines.widgets.history_view import HistoryView
 from organiser.apps.routines.widgets.routine_form import RoutineForm
@@ -261,9 +261,20 @@ class RoutinesApp(App):
         self.call_from_thread(self.load_routines)
 
     def action_delete_routine(self) -> None:
-        """Delete the selected routine."""
+        """Delete the selected routine or execution based on focus."""
         if not self._on_main_screen():
             return
+
+        # Check if active executions table is focused
+        active_table = self.query_one("#active-table", ActiveExecutionsTable)
+        if self.focused == active_table:
+            execution_id = active_table.get_selected_execution_id()
+            if execution_id is None:
+                self.notify("No execution selected", severity="warning")
+                return
+            self._load_execution_for_delete(execution_id)
+            return
+
         table = self.query_one("#routine-table", RoutineTable)
         routine_id = table.get_selected_routine_id()
 
@@ -308,6 +319,44 @@ class RoutinesApp(App):
         """Worker to delete routine in background thread."""
         self.db.delete_routine(routine_id)
         self.call_from_thread(self.notify, "Routine deleted")
+        self.call_from_thread(self.load_routines)
+
+    @work(thread=True)
+    def _load_execution_for_delete(self, execution_id: int) -> None:
+        """Load execution data for deletion confirmation."""
+        execution = self.db.get_execution(execution_id)
+        if execution:
+            self.call_from_thread(self._show_execution_delete_confirm, execution)
+        else:
+            self.call_from_thread(self.notify, "Execution not found", severity="error")
+
+    def _show_execution_delete_confirm(self, execution: dict) -> None:
+        """Show deletion confirmation dialog for an execution."""
+        if execution.get("is_locked"):
+            self.notify("Cannot delete locked execution", severity="warning")
+            return
+
+        self.push_screen(
+            ConfirmDelete(
+                item_name=execution["name"],
+                item_type="execution",
+            ),
+            lambda confirmed: self._handle_execution_delete_confirmed(confirmed, execution["id"]),
+        )
+
+    def _handle_execution_delete_confirmed(self, confirmed: bool, execution_id: int) -> None:
+        """Handle execution deletion confirmation."""
+        if confirmed:
+            self._delete_execution_worker(execution_id)
+
+    @work(thread=True)
+    def _delete_execution_worker(self, execution_id: int) -> None:
+        """Worker to delete execution in background thread."""
+        result = self.db.delete_execution(execution_id)
+        if result:
+            self.call_from_thread(self.notify, "Execution deleted")
+        else:
+            self.call_from_thread(self.notify, "Could not delete (may be locked)", severity="error")
         self.call_from_thread(self.load_routines)
 
     def action_toggle_favorite(self) -> None:

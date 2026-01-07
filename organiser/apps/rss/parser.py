@@ -11,6 +11,9 @@ class FeedParser:
     # Maximum number of items to return from a feed
     MAX_ITEMS = 50
 
+    # User-Agent to identify ourselves (some servers block requests without one)
+    USER_AGENT = "Organiser RSS Reader/1.0 (+https://github.com/organiser)"
+
     @staticmethod
     def fetch_feed(url: str) -> tuple[bool, Optional[dict], Optional[str]]:
         """Fetch and parse an RSS feed.
@@ -25,16 +28,27 @@ class FeedParser:
                 - error_message: Error message if unsuccessful
         """
         try:
-            # Parse the feed (feedparser handles HTTP fetching)
-            feed = feedparser.parse(url)
+            # Parse the feed with a User-Agent header (some servers require this)
+            feed = feedparser.parse(
+                url,
+                agent=FeedParser.USER_AGENT,
+            )
 
             # Check for parsing errors
             if feed.bozo and feed.bozo_exception:
                 # Some bozo exceptions are recoverable (e.g., XML warnings)
                 # Only fail on serious errors
-                error_type = type(feed.bozo_exception).__name__
+                exc = feed.bozo_exception
+                error_type = type(exc).__name__
                 if not feed.entries:
-                    return False, None, f"Feed parsing error: {error_type}"
+                    # Provide more helpful error messages for common issues
+                    if error_type == "URLError":
+                        reason = getattr(exc, "reason", str(exc))
+                        return False, None, f"Could not connect: {reason}"
+                    elif error_type == "SSLError":
+                        return False, None, "SSL certificate error - site may have invalid certificate"
+                    else:
+                        return False, None, f"Feed error: {error_type}"
 
             # Check if we got any entries
             if not feed.entries and not feed.feed.get("title"):
