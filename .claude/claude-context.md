@@ -78,7 +78,7 @@ This file contains project-specific context, environment details, and convention
      - `tests/apps/todos/` - Todo app tests
      - `tests/core/` - Core infrastructure tests
    - All tests must pass before considering a feature complete
-   - Current: 57 tests, 100% pass rate
+   - Current: 221 tests, 100% pass rate
 
 6. **Context Management:**
    - Update this file whenever new conventions, patterns, or important decisions are established
@@ -265,6 +265,134 @@ def _get_navigation_table(self) -> DataTable | None:
     return None
 ```
 
+### Multi-Table Apps (IMPORTANT)
+
+When an app has multiple DataTables, use CSS selectors in `@on()` decorators to target specific tables:
+
+```python
+# WRONG - Both handlers fire for ANY DataTable.RowSelected
+@on(MyTable.RowSelected)  # Actually matches DataTable.RowSelected
+def on_my_table_selected(self, event): ...
+
+@on(OtherTable.RowSelected)  # Also matches DataTable.RowSelected!
+def on_other_table_selected(self, event): ...
+
+# CORRECT - Use CSS selectors to target specific tables
+@on(DataTable.RowSelected, "#my-table")
+def on_my_table_selected(self, event): ...
+
+@on(DataTable.RowSelected, "#other-table")
+def on_other_table_selected(self, event): ...
+```
+
+**Why:** Subclasses of DataTable don't define their own `RowSelected` class, so `MyTable.RowSelected` is actually `DataTable.RowSelected`. Without CSS selectors, ALL handlers match ANY DataTable event.
+
+### Context-Aware Actions
+
+For apps with multiple tables where actions only apply to one table:
+
+```python
+def _routine_table_focused(self) -> bool:
+    """Check if the routine table is currently focused."""
+    return self.focused == self.query_one("#routine-table")
+
+def check_action(self, action: str, parameters: tuple) -> bool | None:
+    """Control which actions appear in footer based on context."""
+    routine_only_actions = {"edit_routine", "toggle_favorite"}
+    if action in routine_only_actions:
+        return self._routine_table_focused()
+    return True
+
+def watch_focused(self, focused) -> None:
+    """Refresh footer when focus changes."""
+    self.refresh_bindings()
+```
+
+### Preserving Cursor Position on Reload
+
+When reloading table data, save and restore focus/cursor:
+
+```python
+def __init__(self):
+    self._saved_focus: str | None = None
+    self._saved_cursor: int = 0
+
+def load_data(self):
+    # Save state before reload
+    focused = self.focused
+    if isinstance(focused, DataTable):
+        self._saved_focus = focused.id
+        self._saved_cursor = focused.cursor_row
+    # ... trigger reload ...
+
+def _restore_focus(self):
+    # Restore after reload (call via call_after_refresh)
+    if self._saved_focus == "my-table":
+        table = self.query_one("#my-table")
+        table.focus()
+        if table.row_count > 0:
+            row = min(self._saved_cursor, table.row_count - 1)
+            table.move_cursor(row=row)
+```
+
+### CSS Variables Limitation
+
+CSS variables defined in `BaseOrganiserApp.CSS` are NOT available in `CSS_PATH` files. Each app's stylesheet must redefine needed variables:
+
+```css
+/* In app-specific styles.tcss */
+/* Color variables (must be redefined for CSS_PATH files) */
+$primary: #0178d4;
+$surface: #1e1e1e;
+$accent: #0099bc;
+```
+
 ---
 
-*Last updated: Added BaseOrganiserApp and consolidated CSS theme - 2026-01-07*
+## Future Refactoring Opportunities
+
+These are identified patterns that could be extracted but weren't prioritized in the current refactoring pass.
+
+### High Value
+
+**Shared Validation Utilities**
+- Files: `apps/*/models.py`
+- Pattern: Common validation functions (required string, max length, URL validation)
+- Savings: ~100-150 lines
+- Status: Planned for Phase 5
+
+**BaseDataTable Class**
+- Files: 5 table implementations (`routine_table.py`, `active_executions_table.py`, etc.)
+- Pattern: Template method for column definition and row formatting
+- Savings: ~150-200 lines
+- Risk: Medium - requires careful testing of populate() hooks
+
+**BaseForm Class**
+- Files: 4 form implementations
+- Pattern: Generic form builder with validation framework
+- Savings: ~250-350 lines
+- Risk: Medium-High - forms have different field types
+
+### Medium Value
+
+**BaseDatabase Class**
+- Files: 3 database wrappers (`apps/*/database.py`)
+- Pattern: Generic CRUD operations with schema hooks
+- Savings: ~200-300 lines
+- Risk: Medium - must handle app-specific queries
+
+**Common Modal Base Class**
+- Pattern: Center alignment, container styling, escape handling
+- Savings: ~50-100 lines across modals
+
+### Lower Priority
+
+**Centralized Configuration**
+- Database paths, cleanup intervals, default values
+
+**Table Action Mixin**
+- Row selection helpers, cursor validation
+
+---
+
+*Last updated: Added multi-table patterns, context-aware actions, future refactors - 2026-01-07*
