@@ -3,15 +3,16 @@
 from pathlib import Path
 
 from textual import on
-from textual.app import App, ComposeResult
+from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, VerticalScroll
 from textual.widgets import Footer, Header, Label, ListItem, ListView
 
 from organiser.core.app_registry import list_apps
+from organiser.core.base_app import BaseOrganiserApp
 
 
-class LauncherApp(App):
+class LauncherApp(BaseOrganiserApp):
     """Launcher application for selecting which app to run.
 
     This app displays a menu of available apps and launches the selected one.

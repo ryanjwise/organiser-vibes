@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from textual import on, work
-from textual.app import App, ComposeResult
+from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.message import Message
@@ -13,13 +13,14 @@ from textual.widgets import DataTable, Footer, Header
 from organiser.apps.todos.database import TodoDatabase
 from organiser.apps.todos.models import Todo
 from organiser.apps.todos.widgets.filter_bar import FilterBar
+from organiser.core.base_app import BaseOrganiserApp
 from organiser.core.mixins import VimNavigationMixin
 from organiser.core.widgets import ConfirmDelete
 from organiser.apps.todos.widgets.todo_form import TodoForm
 from organiser.apps.todos.widgets.todo_table import TodoTable
 
 
-class TodoApp(App, VimNavigationMixin):
+class TodoApp(BaseOrganiserApp, VimNavigationMixin):
     """Todo application.
 
     This is the main application class for the todo app. It can run standalone

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Optional
 
 from textual import on, work
-from textual.app import App, ComposeResult
+from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
@@ -16,6 +16,7 @@ from textual.widgets import DataTable, Footer, Header, Label, Static
 from organiser.apps.rss.database import RSSDatabase
 from organiser.apps.rss.models import Feed, FeedItem
 from organiser.apps.rss.parser import FeedParser
+from organiser.core.base_app import BaseOrganiserApp
 from organiser.core.mixins import VimNavigationMixin
 from organiser.core.widgets import ConfirmDelete
 from organiser.apps.rss.widgets.feed_details import FeedDetails
@@ -486,7 +487,7 @@ class SavedItemsScreen(ModalScreen[None], VimNavigationMixin):
         return self.query_one("#saved-table", DataTable)
 
 
-class RSSApp(App, VimNavigationMixin):
+class RSSApp(BaseOrganiserApp, VimNavigationMixin):
     """RSS Reader application.
 
     This is the main application class for the RSS reader app. It manages

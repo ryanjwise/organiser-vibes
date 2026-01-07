@@ -1,28 +1,9 @@
-/* Routines App Styles */
+/* Routines app styles - app-specific only (shared styles in BaseOrganiserApp) */
 
-/* Color variables */
+/* Color variables (must be redefined for CSS_PATH files) */
 $primary: #0178d4;
 $surface: #1e1e1e;
-$success: #16c60c;
-$warning: #f7630c;
-$error: #e81123;
 $accent: #0099bc;
-
-/* Main screen layout */
-Screen {
-    background: $surface;
-}
-
-/* Header styling */
-Header {
-    background: $primary;
-    color: white;
-}
-
-/* Footer styling */
-Footer {
-    background: $primary;
-}
 
 /* Section headers */
 #active-header, #routines-header {
@@ -32,7 +13,7 @@ Footer {
     height: 1;
 }
 
-/* DataTable styling */
+/* Table heights */
 #active-table {
     height: 6;
     margin-bottom: 1;
@@ -40,28 +21,6 @@ Footer {
 
 #routine-table {
     height: 1fr;
-}
-
-DataTable > .datatable--header {
-    background: $primary;
-    color: white;
-    text-style: bold;
-}
-
-DataTable > .datatable--cursor {
-    background: $accent 20%;
-}
-
-DataTable:focus > .datatable--cursor {
-    background: $accent 40%;
-}
-
-DataTable > .datatable--odd-row {
-    background: $surface;
-}
-
-DataTable > .datatable--even-row {
-    background: #2a2a2a;
 }
 
 /* Active executions section */
@@ -86,6 +45,7 @@ DataTable > .datatable--even-row {
     max-height: 6;
 }
 
+/* Active table uses accent color for header */
 #active-table > .datatable--header {
     background: $accent;
     color: white;
@@ -98,20 +58,4 @@ DataTable > .datatable--even-row {
 
 #active-table:focus > .datatable--cursor {
     background: $accent 60%;
-}
-
-/* Empty state */
-.empty-state {
-    height: 100%;
-    align: center middle;
-    color: #666;
-}
-
-.empty-state Label {
-    text-align: center;
-}
-
-/* Favorite star */
-.favorite {
-    color: $warning;
 }

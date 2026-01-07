@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Optional
 
 from textual import on, work
-from textual.app import App, ComposeResult
+from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.message import Message
@@ -12,6 +12,7 @@ from textual.widgets import DataTable, Footer, Header, Static
 
 from organiser.apps.routines.database import RoutinesDatabase
 from organiser.apps.routines.widgets.active_executions_table import ActiveExecutionsTable
+from organiser.core.base_app import BaseOrganiserApp
 from organiser.core.mixins import VimNavigationMixin
 from organiser.core.widgets import ConfirmDelete
 from organiser.apps.routines.widgets.execution_view import ExecutionView
@@ -21,7 +22,7 @@ from organiser.apps.routines.widgets.routine_table import RoutineTable
 from organiser.apps.routines.widgets.task_editor import TaskEditor
 
 
-class RoutinesApp(App, VimNavigationMixin):
+class RoutinesApp(BaseOrganiserApp, VimNavigationMixin):
     """Routines app - Daily check-in and progress tracker.
 
     Uses message passing pattern for thread-safe UI updates.
@@ -45,8 +46,8 @@ class RoutinesApp(App, VimNavigationMixin):
         Binding("d", "delete_routine", "Delete"),
         Binding("f", "toggle_favorite", "Favorite"),
         Binding("t", "edit_tasks", "Tasks"),
-        Binding("enter", "start_execution", "Run"),
-        Binding("N", "new_execution", "+Exec"),
+        # Note: Enter is handled via RowSelected events, not binding
+        # This prevents double-triggering when DataTable emits RowSelected
         Binding("h", "view_history", "History"),
         Binding("q", "quit", "Quit"),
         *VimNavigationMixin.VIM_BINDINGS,
@@ -61,6 +62,8 @@ class RoutinesApp(App, VimNavigationMixin):
         super().__init__()
         self.db = RoutinesDatabase(db_path)
         self._load_worker = None  # Track current worker for cancellation
+        self._saved_focus: str | None = None  # Track focused table ID for restore
+        self._saved_cursor: int = 0  # Track cursor position for restore
 
     def compose(self) -> ComposeResult:
         """Build the app UI."""
@@ -81,14 +84,18 @@ class RoutinesApp(App, VimNavigationMixin):
         self.query_one("#active-section").display = False
         self.load_routines()
 
-    @on(RoutineTable.RowSelected)
-    def on_routine_selected(self, event: RoutineTable.RowSelected) -> None:
+    @on(DataTable.RowSelected, "#routine-table")
+    def on_routine_selected(self, event: DataTable.RowSelected) -> None:
         """Handle Enter key on a routine row - start execution."""
+        if not self._on_main_screen():
+            return
         self.action_start_execution()
 
-    @on(ActiveExecutionsTable.RowSelected)
-    def on_active_execution_selected(self, event: ActiveExecutionsTable.RowSelected) -> None:
+    @on(DataTable.RowSelected, "#active-table")
+    def on_active_execution_selected(self, event: DataTable.RowSelected) -> None:
         """Handle Enter key on an active execution row - resume it."""
+        if not self._on_main_screen():
+            return
         active_table = self.query_one("#active-table", ActiveExecutionsTable)
         execution_id = active_table.get_selected_execution_id()
         if execution_id is not None:
@@ -98,11 +105,54 @@ class RoutinesApp(App, VimNavigationMixin):
         """Check if we're on the main screen (no modals open)."""
         return len(self.screen_stack) == 1
 
+    def _routine_table_focused(self) -> bool:
+        """Check if the routine table is currently focused."""
+        routine_table = self.query_one("#routine-table", RoutineTable)
+        return self.focused == routine_table
+
+    def _active_table_focused(self) -> bool:
+        """Check if the active executions table is currently focused."""
+        active_table = self.query_one("#active-table", ActiveExecutionsTable)
+        return self.focused == active_table
+
+    def check_action(self, action: str, parameters: tuple) -> bool | None:
+        """Control which actions are available based on context.
+
+        This affects both action execution and footer display.
+        """
+        # Actions only available when routine table is focused
+        routine_only_actions = {
+            "edit_routine",
+            "toggle_favorite",
+            "edit_tasks",
+            "view_history",
+        }
+
+        if action in routine_only_actions:
+            return self._routine_table_focused()
+
+        return True  # All other actions are available
+
+    def watch_focused(self, focused) -> None:
+        """Update footer when focus changes between tables."""
+        # Refresh bindings display when focus changes
+        self.refresh_bindings()
+
     def load_routines(self) -> None:
         """Load routines from the database.
 
         Uses worker cancellation to prevent overlapping updates.
+        Saves and restores focus/cursor position.
         """
+        # Save current focus and cursor position
+        focused = self.focused
+        if isinstance(focused, DataTable):
+            self._saved_focus = focused.id
+            self._saved_cursor = focused.cursor_row
+        else:
+            self._saved_focus = None
+            self._saved_cursor = 0
+
         # Cancel any existing worker to prevent race conditions
         if self._load_worker is not None and self._load_worker.is_running:
             self._load_worker.cancel()
@@ -124,6 +174,7 @@ class RoutinesApp(App, VimNavigationMixin):
         """Handle loaded routines data on the main thread.
 
         This ensures all UI updates happen on the main thread.
+        Restores focus and cursor position from before reload.
         """
         routines = event.routines
         active_executions = event.active_executions
@@ -139,14 +190,12 @@ class RoutinesApp(App, VimNavigationMixin):
         if active_executions:
             active_table.populate(active_executions)
             active_section.display = True
-            # Focus active table if it has items and we're on main screen
-            if self._on_main_screen():
-                self.call_after_refresh(self._focus_active_table)
         else:
             active_section.display = False
-            # Focus routine table if no active executions
-            if self._on_main_screen():
-                self.call_after_refresh(self._focus_routine_table)
+
+        # Restore focus and cursor position
+        if self._on_main_screen():
+            self.call_after_refresh(self._restore_focus)
 
         # Update subtitle with count
         count = len(routines)
@@ -158,21 +207,34 @@ class RoutinesApp(App, VimNavigationMixin):
         else:
             self.sub_title = f"{count} routine{'s' if count != 1 else ''}"
 
-    def _focus_active_table(self) -> None:
-        """Focus the active executions table (deferred call)."""
-        if self._on_main_screen():
-            try:
-                self.query_one("#active-table", ActiveExecutionsTable).focus()
-            except Exception:
-                pass
+    def _restore_focus(self) -> None:
+        """Restore focus and cursor position after reload."""
+        if not self._on_main_screen():
+            return
 
-    def _focus_routine_table(self) -> None:
-        """Focus the routine table (deferred call)."""
-        if self._on_main_screen():
-            try:
-                self.query_one("#routine-table", RoutineTable).focus()
-            except Exception:
-                pass
+        active_table = self.query_one("#active-table", ActiveExecutionsTable)
+        routine_table = self.query_one("#routine-table", RoutineTable)
+        active_section = self.query_one("#active-section")
+
+        # Determine which table to focus
+        if self._saved_focus == "active-table" and active_section.display:
+            # Restore to active table if it still exists and is visible
+            active_table.focus()
+            if active_table.row_count > 0:
+                row = min(self._saved_cursor, active_table.row_count - 1)
+                active_table.move_cursor(row=row)
+        elif self._saved_focus == "routine-table":
+            # Restore to routine table
+            routine_table.focus()
+            if routine_table.row_count > 0:
+                row = min(self._saved_cursor, routine_table.row_count - 1)
+                routine_table.move_cursor(row=row)
+        elif active_section.display:
+            # Default: focus active table if visible
+            active_table.focus()
+        else:
+            # Default: focus routine table
+            routine_table.focus()
 
     # ========================================================================
     # Routine CRUD Actions
@@ -209,7 +271,7 @@ class RoutinesApp(App, VimNavigationMixin):
 
     def action_edit_routine(self) -> None:
         """Edit the selected routine."""
-        if not self._on_main_screen():
+        if not self._on_main_screen() or not self._routine_table_focused():
             return
         table = self.query_one("#routine-table", RoutineTable)
         routine_id = table.get_selected_routine_id()
@@ -358,7 +420,7 @@ class RoutinesApp(App, VimNavigationMixin):
 
     def action_toggle_favorite(self) -> None:
         """Toggle favorite status of the selected routine."""
-        if not self._on_main_screen():
+        if not self._on_main_screen() or not self._routine_table_focused():
             return
         table = self.query_one("#routine-table", RoutineTable)
         routine_id = table.get_selected_routine_id()
@@ -395,7 +457,7 @@ class RoutinesApp(App, VimNavigationMixin):
 
     def action_edit_tasks(self) -> None:
         """Edit tasks for the selected routine."""
-        if not self._on_main_screen():
+        if not self._on_main_screen() or not self._routine_table_focused():
             return
         table = self.query_one("#routine-table", RoutineTable)
         routine_id = table.get_selected_routine_id()
@@ -431,8 +493,8 @@ class RoutinesApp(App, VimNavigationMixin):
         self.load_routines()
 
     def action_start_execution(self) -> None:
-        """Start or resume an execution of the selected routine."""
-        if not self._on_main_screen():
+        """Start a new execution of the selected routine."""
+        if not self._on_main_screen() or not self._routine_table_focused():
             return
         table = self.query_one("#routine-table", RoutineTable)
         routine_id = table.get_selected_routine_id()
@@ -445,7 +507,7 @@ class RoutinesApp(App, VimNavigationMixin):
 
     @work(thread=True)
     def _start_execution_worker(self, routine_id: int) -> None:
-        """Worker to start or resume an execution."""
+        """Worker to start a new execution."""
         # Check if there are tasks
         tasks = self.db.get_tasks_by_routine(routine_id)
         if not tasks:
@@ -456,46 +518,7 @@ class RoutinesApp(App, VimNavigationMixin):
             )
             return
 
-        # Check for existing active execution - resume if found
-        active = self.db.get_most_recent_active_execution(routine_id)
-        if active:
-            self.call_from_thread(self._show_execution_view, active["id"])
-            self.call_from_thread(
-                self.notify,
-                "Resuming in-progress execution",
-                severity="information",
-            )
-            return
-
         # Create new execution
-        execution_id = self.db.create_execution(routine_id)
-        self.call_from_thread(self._show_execution_view, execution_id)
-
-    def action_new_execution(self) -> None:
-        """Force start a new execution (even if one is active)."""
-        if not self._on_main_screen():
-            return
-        table = self.query_one("#routine-table", RoutineTable)
-        routine_id = table.get_selected_routine_id()
-
-        if routine_id is None:
-            self.notify("No routine selected", severity="warning")
-            return
-
-        self._force_new_execution_worker(routine_id)
-
-    @work(thread=True)
-    def _force_new_execution_worker(self, routine_id: int) -> None:
-        """Worker to create a new execution regardless of active ones."""
-        tasks = self.db.get_tasks_by_routine(routine_id)
-        if not tasks:
-            self.call_from_thread(
-                self.notify,
-                "Add tasks first (press 't')",
-                severity="warning",
-            )
-            return
-
         execution_id = self.db.create_execution(routine_id)
         self.call_from_thread(self._show_execution_view, execution_id)
 
@@ -515,7 +538,7 @@ class RoutinesApp(App, VimNavigationMixin):
 
     def action_view_history(self) -> None:
         """View execution history for the selected routine."""
-        if not self._on_main_screen():
+        if not self._on_main_screen() or not self._routine_table_focused():
             return
         table = self.query_one("#routine-table", RoutineTable)
         routine_id = table.get_selected_routine_id()

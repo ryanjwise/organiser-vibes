@@ -1,5 +1,9 @@
 /* Launcher app styles */
 
+/* Color variables (must be redefined for CSS_PATH files) */
+$primary: #0178d4;
+$surface: #1e1e1e;
+
 #welcome-message {
     content-align: center middle;
     text-style: bold;

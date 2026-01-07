@@ -40,11 +40,14 @@ This file contains project-specific context, environment details, and convention
 - `main.py` - Application entry point
 - `organiser/` - Main Python package
   - `core/` - Shared infrastructure
+    - `base_app.py` - BaseOrganiserApp with shared CSS theme
     - `database.py` - Database singleton
+    - `mixins.py` - Shared mixins (VimNavigationMixin)
     - `widgets/` - Shared UI components (ConfirmDelete, etc.)
   - `apps/todos/` - Todo app implementation
   - `apps/rss/` - RSS Reader app implementation
   - `apps/routines/` - Routines app implementation
+  - `launcher/` - App launcher/selector
 - `tests/` - Test suite (215 tests)
 - `pyproject.toml` - Python dependencies and project configuration
 
@@ -216,6 +219,21 @@ def handle_delete_confirmed(self, confirmed: bool) -> None:
 
 Keyboard shortcuts: `y` (confirm), `n`/`q`/`Escape` (cancel). Cancel button has default focus for safety.
 
+### BaseOrganiserApp
+
+All apps inherit from `BaseOrganiserApp` (`organiser/core/base_app.py`) which provides:
+- Shared CSS theme (color palette, DataTable styling, status colors)
+- Consistent look and feel across all apps
+
+```python
+from organiser.core.base_app import BaseOrganiserApp
+
+class MyApp(BaseOrganiserApp):
+    CSS_PATH = Path(__file__).parent / "styles.tcss"  # App-specific styles only
+```
+
+App-specific stylesheets should only contain styles unique to that app - the shared theme is automatically included.
+
 ### Shared Mixins
 
 Reusable mixins live in `organiser/core/mixins.py`:
@@ -249,4 +267,4 @@ def _get_navigation_table(self) -> DataTable | None:
 
 ---
 
-*Last updated: Added VimNavigationMixin documentation - 2026-01-07*
+*Last updated: Added BaseOrganiserApp and consolidated CSS theme - 2026-01-07*
