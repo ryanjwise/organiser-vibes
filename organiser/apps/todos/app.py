@@ -3,10 +3,11 @@
 from pathlib import Path
 from typing import Optional
 
-from textual import work
+from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.css.query import NoMatches
+from textual.message import Message
 from textual.widgets import Footer, Header
 
 from organiser.apps.todos.database import TodoDatabase
@@ -26,16 +27,25 @@ class TodoApp(App):
     Thread Safety:
     -------------
     This app uses Textual's @work decorator for database operations to avoid
-    blocking the UI. The threading pattern is:
+    blocking the UI. The threading pattern uses message passing for thread-safe
+    DataTable updates:
 
-    1. Main thread captures widget state (e.g., load_todos)
-    2. Worker thread performs database I/O (e.g., _load_todos_worker)
-    3. Worker calls back to main thread via call_from_thread (e.g., display_todos)
+    1. Main thread captures widget state and starts worker (load_todos)
+    2. Worker thread performs database I/O (_load_todos_worker)
+    3. Worker posts a message with data (post_message(TodosLoaded(...)))
+    4. Message handler runs on main thread and updates UI (@on(TodosLoaded))
 
-    IMPORTANT: Never access widgets from worker threads. Always capture values
-    in the main thread first and pass them as parameters to worker methods.
-    Use call_from_thread() to update the UI from worker threads.
+    IMPORTANT: Never manipulate DataTable from background threads - this causes
+    SEGV crashes. Always use the message passing pattern for DataTable updates.
     """
+
+    # Custom message for thread-safe data passing
+    class TodosLoaded(Message):
+        """Message sent when todos are loaded from database."""
+
+        def __init__(self, todos: list["Todo"]) -> None:
+            self.todos = todos
+            super().__init__()
 
     # CSS file for styling
     CSS_PATH = Path(__file__).parent / "styles.tcss"
@@ -65,6 +75,7 @@ class TodoApp(App):
         super().__init__()
         self.db_path = db_path
         self.db = TodoDatabase(db_path)
+        self._load_worker = None  # Track current worker for cancellation
 
     def compose(self) -> ComposeResult:
         """Build the todo app UI.
@@ -101,7 +112,13 @@ class TodoApp(App):
 
         This method captures filter values in the main thread, then delegates
         to a worker thread to avoid blocking the UI while reading from the database.
+
+        Uses worker cancellation to prevent race conditions from overlapping loads.
         """
+        # Cancel any existing worker to prevent race conditions
+        if self._load_worker is not None and self._load_worker.is_running:
+            self._load_worker.cancel()
+
         # Capture filter values in main thread (safe to access widgets here)
         filter_bar = self.query_one(FilterBar)
         search = filter_bar.filter_search_query or None
@@ -109,11 +126,13 @@ class TodoApp(App):
         sort = filter_bar.filter_sort_order
 
         # Delegate to worker thread with captured values
-        self._load_todos_worker(search, status, sort)
+        self._load_worker = self._load_todos_worker(search, status, sort)
 
     @work(thread=True)
     def _load_todos_worker(self, search: Optional[str], status: Optional[str], sort: str) -> None:
         """Worker method that runs in background thread.
+
+        Uses message passing for thread-safe DataTable updates.
 
         Args:
             search: Search query string
@@ -124,19 +143,29 @@ class TodoApp(App):
             # Query database with filters (no widget access - thread safe)
             todos_data = self.db.query(search=search, status=status, sort=sort)
             todos = [Todo.from_dict(data) for data in todos_data]
-            self.call_from_thread(self.display_todos, todos)
+            # Post message instead of calling UI methods directly
+            self.post_message(self.TodosLoaded(todos))
         except Exception as e:
-            # Notify user of database errors
+            # Notify user of database errors (notify is safe via call_from_thread)
             self.call_from_thread(
                 self.notify,
                 f"Failed to load todos: {e}",
                 severity="error"
             )
-            # Display empty list to clear potentially stale data
-            self.call_from_thread(self.display_todos, [])
+            # Post empty list to clear potentially stale data
+            self.post_message(self.TodosLoaded([]))
+
+    @on(TodosLoaded)
+    def _handle_todos_loaded(self, event: TodosLoaded) -> None:
+        """Handle loaded todos data on the main thread.
+
+        This ensures all DataTable updates happen on the main thread,
+        preventing SEGV crashes from thread-unsafe operations.
+        """
+        self.display_todos(event.todos)
 
     def display_todos(self, todos: list[Todo]) -> None:
-        """Update the UI with todos (runs in main thread).
+        """Update the UI with todos (runs on main thread only).
 
         Args:
             todos: List of Todo objects to display

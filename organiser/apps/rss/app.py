@@ -9,6 +9,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
+from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Footer, Header, Label, Static
 
@@ -543,16 +544,27 @@ class RSSApp(App):
     Thread Safety:
     -------------
     This app uses Textual's @work decorator for database and network operations
-    to avoid blocking the UI. The threading pattern is:
+    to avoid blocking the UI. The threading pattern uses message passing for
+    thread-safe DataTable updates:
 
-    1. Main thread captures widget state (e.g., load_feeds)
-    2. Worker thread performs database/network I/O (e.g., _load_feeds_worker)
-    3. Worker calls back to main thread via call_from_thread (e.g., display_feeds)
+    1. Main thread captures widget state and starts worker (load_feeds)
+    2. Worker thread performs database/network I/O (_load_feeds_worker)
+    3. Worker posts a message with data (post_message(FeedsLoaded(...)))
+    4. Message handler runs on main thread and updates UI (@on(FeedsLoaded))
 
-    IMPORTANT: Never access widgets from worker threads. Always capture values
-    in the main thread first and pass them as parameters to worker methods.
-    Use call_from_thread() to update the UI from worker threads.
+    IMPORTANT: Never manipulate DataTable from background threads - this causes
+    SEGV crashes. Always use the message passing pattern for DataTable updates.
     """
+
+    # Custom message for thread-safe data passing
+    class FeedsLoaded(Message):
+        """Message sent when feeds are loaded from database."""
+
+        def __init__(self, feeds: list["Feed"], item_counts: dict[int, int], generation: int) -> None:
+            self.feeds = feeds
+            self.item_counts = item_counts
+            self.generation = generation
+            super().__init__()
 
     # CSS file for styling
     CSS_PATH = Path(__file__).parent / "styles.tcss"
@@ -585,6 +597,9 @@ class RSSApp(App):
         self.db_path = db_path
         self.db = RSSDatabase(db_path)
         self._item_counts: dict[int, int] = {}
+        self._load_worker = None  # Track current worker for cancellation
+        self._load_generation = 0  # Counter to prevent stale updates
+        self._refresh_worker = None  # Track refresh worker to prevent concurrent refreshes
 
     def compose(self) -> ComposeResult:
         """Build the RSS app UI.
@@ -618,12 +633,28 @@ class RSSApp(App):
         self.action_view_items()
 
     def load_feeds(self) -> None:
-        """Load feeds from database in background thread."""
-        self._load_feeds_worker()
+        """Load feeds from database in background thread.
+
+        Uses worker cancellation and generation counter to prevent race conditions
+        from overlapping loads.
+        """
+        # Cancel any existing worker to prevent race conditions
+        if self._load_worker is not None and self._load_worker.is_running:
+            self._load_worker.cancel()
+
+        # Increment generation to invalidate any in-flight messages
+        self._load_generation += 1
+        self._load_worker = self._load_feeds_worker(self._load_generation)
 
     @work(thread=True)
-    def _load_feeds_worker(self) -> None:
-        """Worker method that runs in background thread."""
+    def _load_feeds_worker(self, generation: int) -> None:
+        """Worker method that runs in background thread.
+
+        Uses message passing for thread-safe DataTable updates.
+
+        Args:
+            generation: The load generation, used to discard stale updates.
+        """
         try:
             # Query database (no widget access - thread safe)
             feeds_data = self.db.get_all()
@@ -634,17 +665,35 @@ class RSSApp(App):
             for feed in feeds:
                 item_counts[feed.id] = self.db.get_item_count(feed.id)
 
-            self.call_from_thread(self.display_feeds, feeds, item_counts)
+            # Post message instead of calling UI methods directly
+            self.post_message(self.FeedsLoaded(feeds, item_counts, generation))
         except Exception as e:
+            # Notify user of database errors (notify is safe via call_from_thread)
             self.call_from_thread(
                 self.notify,
                 f"Failed to load feeds: {e}",
                 severity="error"
             )
-            self.call_from_thread(self.display_feeds, [], {})
+            # Post empty data to clear potentially stale data
+            self.post_message(self.FeedsLoaded([], {}, generation))
+
+    @on(FeedsLoaded)
+    def _handle_feeds_loaded(self, event: FeedsLoaded) -> None:
+        """Handle loaded feeds data on the main thread.
+
+        This ensures all DataTable updates happen on the main thread,
+        preventing SEGV crashes from thread-unsafe operations.
+
+        Uses generation counter to discard stale updates from cancelled workers.
+        """
+        # Discard stale updates from cancelled workers
+        if event.generation != self._load_generation:
+            return
+
+        self.display_feeds(event.feeds, event.item_counts)
 
     def display_feeds(self, feeds: list[Feed], item_counts: dict[int, int]) -> None:
-        """Update the UI with feeds (runs in main thread).
+        """Update the UI with feeds (runs on main thread only).
 
         Args:
             feeds: List of Feed objects to display
@@ -816,10 +865,19 @@ class RSSApp(App):
         """Show the items screen (runs in main thread)."""
         self.push_screen(ItemListScreen(feed, items, self.db))
 
+    def _is_refreshing(self) -> bool:
+        """Check if a refresh operation is in progress."""
+        return self._refresh_worker is not None and self._refresh_worker.is_running
+
     def action_refresh_feed(self) -> None:
         """Refresh the selected feed."""
         if not self._on_main_screen():
             return
+
+        if self._is_refreshing():
+            self.notify("Refresh already in progress", severity="warning")
+            return
+
         table = self.query_one(FeedTable)
 
         if table.cursor_row < 0 or table.row_count == 0:
@@ -830,24 +888,101 @@ class RSSApp(App):
         feed_id = int(row_key[0])
 
         self.notify("Refreshing feed...", severity="information")
-        self._refresh_feed_worker(feed_id)
+        self._refresh_worker = self._refresh_feed_worker(feed_id)
 
     def action_refresh_all(self) -> None:
         """Refresh all feeds."""
         if not self._on_main_screen():
             return
+
+        if self._is_refreshing():
+            self.notify("Refresh already in progress", severity="warning")
+            return
+
         feeds_data = self.db.get_all()
         if not feeds_data:
             self.notify("No feeds to refresh", severity="warning")
             return
 
         self.notify(f"Refreshing {len(feeds_data)} feeds...", severity="information")
-        for feed_data in feeds_data:
-            self._refresh_feed_worker(feed_data["id"])
+        # Use a single worker to refresh all feeds sequentially
+        # This prevents multiple workers from triggering concurrent load_feeds calls
+        self._refresh_worker = self._refresh_all_feeds_worker([f["id"] for f in feeds_data])
+
+    @work(thread=True)
+    def _refresh_all_feeds_worker(self, feed_ids: list[int]) -> None:
+        """Refresh multiple feeds in a single background thread.
+
+        This processes feeds sequentially and only triggers one load_feeds
+        at the end, preventing race conditions from concurrent updates.
+        """
+        from datetime import datetime
+
+        total_new = 0
+        errors = 0
+
+        for feed_id in feed_ids:
+            try:
+                feed_data = self.db.find(feed_id)
+                if not feed_data:
+                    continue
+
+                success, feed_content, error = FeedParser.fetch_feed(feed_data["url"])
+
+                if not success:
+                    errors += 1
+                    continue
+
+                # Update feed metadata
+                self.db.update(
+                    feed_id,
+                    title=feed_content["title"] or feed_data.get("title"),
+                    description=feed_content.get("description"),
+                    last_fetched_at=datetime.now().isoformat()
+                )
+
+                # Add new items
+                for item in feed_content["items"]:
+                    result = self.db.create_item(
+                        feed_id=feed_id,
+                        title=item["title"],
+                        link=item["link"],
+                        guid=item["guid"],
+                        description=item.get("description"),
+                        content=item.get("content"),
+                        published_at=item.get("published_at")
+                    )
+                    if result:
+                        total_new += 1
+
+            except Exception:
+                errors += 1
+
+        # Single reload after all feeds are processed
+        self.call_from_thread(self.load_feeds)
+
+        # Summary notification
+        if total_new > 0 or errors > 0:
+            msg_parts = []
+            if total_new > 0:
+                msg_parts.append(f"{total_new} new item{'s' if total_new != 1 else ''}")
+            if errors > 0:
+                msg_parts.append(f"{errors} error{'s' if errors != 1 else ''}")
+            self.call_from_thread(
+                self.notify,
+                f"Refresh complete: {', '.join(msg_parts)}",
+                severity="information" if errors == 0 else "warning"
+            )
+        else:
+            self.call_from_thread(
+                self.notify,
+                "Refresh complete: no new items",
+                severity="information"
+            )
 
     @work(thread=True)
     def _refresh_feed_worker(self, feed_id: int) -> None:
-        """Refresh a feed in background thread."""
+        """Refresh a single feed in background thread."""
         try:
             feed_data = self.db.find(feed_id)
             if not feed_data:

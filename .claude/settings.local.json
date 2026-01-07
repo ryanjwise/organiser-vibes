@@ -11,7 +11,11 @@
       "mcp__researcher__quick_search",
       "mcp__fetch__fetch",
       "Bash(python -m py_compile:*)",
-      "Bash(.venv/bin/pytest tests/ -v --tb=short)"
+      "Bash(.venv/bin/pytest tests/ -v --tb=short)",
+      "Bash(.venv/bin/pytest tests/apps/routines/test_database.py -v --tb=short)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:textual.textualize.io)",
+      "Bash(ls:*)"
     ],
     "deny": [],
     "ask": []
