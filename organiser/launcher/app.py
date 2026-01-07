@@ -104,10 +104,12 @@ class LauncherApp(App):
     def action_move_top(self) -> None:
         """Move cursor to top of list."""
         list_view = self.query_one(ListView)
-        list_view.index = 0
+        if len(list_view) > 0:
+            list_view.index = 0
 
     def action_move_bottom(self) -> None:
         """Move cursor to bottom of list."""
         list_view = self.query_one(ListView)
-        if list_view.option_count > 0:
-            list_view.index = list_view.option_count - 1
+        count = len(list_view)
+        if count > 0:
+            list_view.index = count - 1

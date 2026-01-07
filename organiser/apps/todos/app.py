@@ -8,17 +8,18 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.message import Message
-from textual.widgets import Footer, Header
+from textual.widgets import DataTable, Footer, Header
 
 from organiser.apps.todos.database import TodoDatabase
 from organiser.apps.todos.models import Todo
 from organiser.apps.todos.widgets.filter_bar import FilterBar
+from organiser.core.mixins import VimNavigationMixin
 from organiser.core.widgets import ConfirmDelete
 from organiser.apps.todos.widgets.todo_form import TodoForm
 from organiser.apps.todos.widgets.todo_table import TodoTable
 
 
-class TodoApp(App):
+class TodoApp(App, VimNavigationMixin):
     """Todo application.
 
     This is the main application class for the todo app. It can run standalone
@@ -60,11 +61,7 @@ class TodoApp(App):
         Binding("f", "cycle_status", "Filter Status"),
         Binding("c", "clear_filters", "Clear Filters"),
         Binding("q", "quit", "Quit"),
-        # Vim navigation bindings
-        Binding("j", "move_down", "Down", show=False),
-        Binding("k", "move_up", "Up", show=False),
-        Binding("g", "move_top", "Top", show=False),
-        Binding("G", "move_bottom", "Bottom", show=False),
+        *VimNavigationMixin.VIM_BINDINGS,
     ]
 
     def __init__(self, db_path: str = "data/organiser.db"):
@@ -345,57 +342,12 @@ class TodoApp(App):
         table = self.query_one(TodoTable)
         table.focus()
 
-    def action_move_down(self) -> None:
-        """Move cursor down in the table (vim j key)."""
+    def _get_navigation_table(self) -> DataTable | None:
+        """Get the table for vim navigation (VimNavigationMixin)."""
         try:
-            table = self.query_one(TodoTable)
-            if table.row_count > 0:
-                table.action_cursor_down()
+            return self.query_one(TodoTable)
         except NoMatches:
-            # Table widget not mounted yet
-            pass
-        except AttributeError as e:
-            # Log unexpected errors for debugging
-            self.log.warning(f"Table navigation failed: {e}")
-
-    def action_move_up(self) -> None:
-        """Move cursor up in the table (vim k key)."""
-        try:
-            table = self.query_one(TodoTable)
-            if table.row_count > 0:
-                table.action_cursor_up()
-        except NoMatches:
-            # Table widget not mounted yet
-            pass
-        except AttributeError as e:
-            # Log unexpected errors for debugging
-            self.log.warning(f"Table navigation failed: {e}")
-
-    def action_move_top(self) -> None:
-        """Move cursor to top of table (vim g key)."""
-        try:
-            table = self.query_one(TodoTable)
-            if table.row_count > 0:
-                table.move_cursor(row=0)
-        except NoMatches:
-            # Table widget not mounted yet
-            pass
-        except AttributeError as e:
-            # Log unexpected errors for debugging
-            self.log.warning(f"Table navigation failed: {e}")
-
-    def action_move_bottom(self) -> None:
-        """Move cursor to bottom of table (vim G key)."""
-        try:
-            table = self.query_one(TodoTable)
-            if table.row_count > 0:
-                table.move_cursor(row=table.row_count - 1)
-        except NoMatches:
-            # Table widget not mounted yet
-            pass
-        except AttributeError as e:
-            # Log unexpected errors for debugging
-            self.log.warning(f"Table navigation failed: {e}")
+            return None
 
 
 if __name__ == "__main__":

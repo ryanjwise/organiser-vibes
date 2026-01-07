@@ -31,7 +31,7 @@ This file contains project-specific context, environment details, and convention
 - Python 3.11+
 - Textual (TUI framework)
 - SQLite3 for persistence
-- pytest for testing (215 tests, 100% pass rate)
+- pytest for testing (221 tests, 100% pass rate)
 - ruff for linting/formatting
 
 ## File References
@@ -216,6 +216,37 @@ def handle_delete_confirmed(self, confirmed: bool) -> None:
 
 Keyboard shortcuts: `y` (confirm), `n`/`q`/`Escape` (cancel). Cancel button has default focus for safety.
 
+### Shared Mixins
+
+Reusable mixins live in `organiser/core/mixins.py`:
+
+**VimNavigationMixin** - Vim-style table navigation (j/k/g/G):
+```python
+from organiser.core.mixins import VimNavigationMixin
+
+class MyApp(App, VimNavigationMixin):
+    BINDINGS = [
+        # Your app bindings...
+        *VimNavigationMixin.VIM_BINDINGS,  # Adds j/k/g/G
+    ]
+
+    def _get_navigation_table(self) -> DataTable | None:
+        """Return the table to navigate, or None if unavailable."""
+        try:
+            return self.query_one(MyTable)
+        except NoMatches:
+            return None
+```
+
+For multi-table apps (like Routines), return the focused table:
+```python
+def _get_navigation_table(self) -> DataTable | None:
+    focused = self.focused
+    if isinstance(focused, DataTable):
+        return focused
+    return None
+```
+
 ---
 
-*Last updated: Added shared widget patterns and expanded keybinding documentation - 2026-01-07*
+*Last updated: Added VimNavigationMixin documentation - 2026-01-07*

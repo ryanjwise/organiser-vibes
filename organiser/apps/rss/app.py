@@ -11,11 +11,12 @@ from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import Footer, Header, Label, Static
+from textual.widgets import DataTable, Footer, Header, Label, Static
 
 from organiser.apps.rss.database import RSSDatabase
 from organiser.apps.rss.models import Feed, FeedItem
 from organiser.apps.rss.parser import FeedParser
+from organiser.core.mixins import VimNavigationMixin
 from organiser.core.widgets import ConfirmDelete
 from organiser.apps.rss.widgets.feed_details import FeedDetails
 from organiser.apps.rss.widgets.feed_form import FeedForm
@@ -147,7 +148,7 @@ class ReaderScreen(ModalScreen[None]):
         self.dismiss(None)
 
 
-class ItemListScreen(ModalScreen[None]):
+class ItemListScreen(ModalScreen[None], VimNavigationMixin):
     """Modal screen for displaying feed items.
 
     Shows items from a selected feed and allows reading or opening in browser.
@@ -160,10 +161,7 @@ class ItemListScreen(ModalScreen[None]):
         Binding("a", "toggle_viewed", "Show All", priority=True),
         Binding("escape", "close", "Close", priority=True),
         Binding("q", "close", "Close", show=False),
-        Binding("j", "move_down", "Down", show=False),
-        Binding("k", "move_up", "Up", show=False),
-        Binding("g", "move_top", "Top", show=False),
-        Binding("G", "move_bottom", "Bottom", show=False),
+        *VimNavigationMixin.VIM_BINDINGS,
     ]
 
     DEFAULT_CSS = """
@@ -309,32 +307,12 @@ class ItemListScreen(ModalScreen[None]):
         """Close the item list screen."""
         self.dismiss(None)
 
-    def action_move_down(self) -> None:
-        """Move cursor down."""
-        table = self.query_one(ItemTable)
-        if table.row_count > 0:
-            table.action_cursor_down()
-
-    def action_move_up(self) -> None:
-        """Move cursor up."""
-        table = self.query_one(ItemTable)
-        if table.row_count > 0:
-            table.action_cursor_up()
-
-    def action_move_top(self) -> None:
-        """Move cursor to top."""
-        table = self.query_one(ItemTable)
-        if table.row_count > 0:
-            table.move_cursor(row=0)
-
-    def action_move_bottom(self) -> None:
-        """Move cursor to bottom."""
-        table = self.query_one(ItemTable)
-        if table.row_count > 0:
-            table.move_cursor(row=table.row_count - 1)
+    def _get_navigation_table(self) -> DataTable | None:
+        """Get the table for vim navigation (VimNavigationMixin)."""
+        return self.query_one(ItemTable)
 
 
-class SavedItemsScreen(ModalScreen[None]):
+class SavedItemsScreen(ModalScreen[None], VimNavigationMixin):
     """Modal screen for displaying saved items across all feeds."""
 
     BINDINGS = [
@@ -344,10 +322,7 @@ class SavedItemsScreen(ModalScreen[None]):
         Binding("u", "unsave_item", "Unsave", priority=True),
         Binding("escape", "close", "Close", priority=True),
         Binding("q", "close", "Close", show=False),
-        Binding("j", "move_down", "Down", show=False),
-        Binding("k", "move_up", "Up", show=False),
-        Binding("g", "move_top", "Top", show=False),
-        Binding("G", "move_bottom", "Bottom", show=False),
+        *VimNavigationMixin.VIM_BINDINGS,
     ]
 
     DEFAULT_CSS = """
@@ -506,36 +481,12 @@ class SavedItemsScreen(ModalScreen[None]):
         """Close the saved items screen."""
         self.dismiss(None)
 
-    def action_move_down(self) -> None:
-        """Move cursor down."""
-        from textual.widgets import DataTable
-        table = self.query_one("#saved-table", DataTable)
-        if table.row_count > 0:
-            table.action_cursor_down()
-
-    def action_move_up(self) -> None:
-        """Move cursor up."""
-        from textual.widgets import DataTable
-        table = self.query_one("#saved-table", DataTable)
-        if table.row_count > 0:
-            table.action_cursor_up()
-
-    def action_move_top(self) -> None:
-        """Move cursor to top."""
-        from textual.widgets import DataTable
-        table = self.query_one("#saved-table", DataTable)
-        if table.row_count > 0:
-            table.move_cursor(row=0)
-
-    def action_move_bottom(self) -> None:
-        """Move cursor to bottom."""
-        from textual.widgets import DataTable
-        table = self.query_one("#saved-table", DataTable)
-        if table.row_count > 0:
-            table.move_cursor(row=table.row_count - 1)
+    def _get_navigation_table(self) -> DataTable | None:
+        """Get the table for vim navigation (VimNavigationMixin)."""
+        return self.query_one("#saved-table", DataTable)
 
 
-class RSSApp(App):
+class RSSApp(App, VimNavigationMixin):
     """RSS Reader application.
 
     This is the main application class for the RSS reader app. It manages
@@ -581,11 +532,7 @@ class RSSApp(App):
         Binding("r", "refresh_feed", "Refresh"),
         Binding("R", "refresh_all", "Refresh All"),
         Binding("q", "quit", "Quit"),
-        # Vim navigation bindings
-        Binding("j", "move_down", "Down", show=False),
-        Binding("k", "move_up", "Up", show=False),
-        Binding("g", "move_top", "Top", show=False),
-        Binding("G", "move_bottom", "Bottom", show=False),
+        *VimNavigationMixin.VIM_BINDINGS,
     ]
 
     def __init__(self, db_path: str = "data/organiser.db"):
@@ -1113,41 +1060,12 @@ class RSSApp(App):
         except Exception as e:
             self.call_from_thread(self.notify, f"Failed to delete feed: {e}", severity="error")
 
-    def action_move_down(self) -> None:
-        """Move cursor down in the table (vim j key)."""
+    def _get_navigation_table(self) -> DataTable | None:
+        """Get the table for vim navigation (VimNavigationMixin)."""
         try:
-            table = self.query_one(FeedTable)
-            if table.row_count > 0:
-                table.action_cursor_down()
+            return self.query_one(FeedTable)
         except NoMatches:
-            pass
-
-    def action_move_up(self) -> None:
-        """Move cursor up in the table (vim k key)."""
-        try:
-            table = self.query_one(FeedTable)
-            if table.row_count > 0:
-                table.action_cursor_up()
-        except NoMatches:
-            pass
-
-    def action_move_top(self) -> None:
-        """Move cursor to top of table (vim g key)."""
-        try:
-            table = self.query_one(FeedTable)
-            if table.row_count > 0:
-                table.move_cursor(row=0)
-        except NoMatches:
-            pass
-
-    def action_move_bottom(self) -> None:
-        """Move cursor to bottom of table (vim G key)."""
-        try:
-            table = self.query_one(FeedTable)
-            if table.row_count > 0:
-                table.move_cursor(row=table.row_count - 1)
-        except NoMatches:
-            pass
+            return None
 
 
 if __name__ == "__main__":

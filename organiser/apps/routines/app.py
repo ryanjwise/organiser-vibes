@@ -12,6 +12,7 @@ from textual.widgets import DataTable, Footer, Header, Static
 
 from organiser.apps.routines.database import RoutinesDatabase
 from organiser.apps.routines.widgets.active_executions_table import ActiveExecutionsTable
+from organiser.core.mixins import VimNavigationMixin
 from organiser.core.widgets import ConfirmDelete
 from organiser.apps.routines.widgets.execution_view import ExecutionView
 from organiser.apps.routines.widgets.history_view import HistoryView
@@ -20,7 +21,7 @@ from organiser.apps.routines.widgets.routine_table import RoutineTable
 from organiser.apps.routines.widgets.task_editor import TaskEditor
 
 
-class RoutinesApp(App):
+class RoutinesApp(App, VimNavigationMixin):
     """Routines app - Daily check-in and progress tracker.
 
     Uses message passing pattern for thread-safe UI updates.
@@ -48,11 +49,7 @@ class RoutinesApp(App):
         Binding("N", "new_execution", "+Exec"),
         Binding("h", "view_history", "History"),
         Binding("q", "quit", "Quit"),
-        # Vim navigation (hidden)
-        Binding("j", "move_down", "Down", show=False),
-        Binding("k", "move_up", "Up", show=False),
-        Binding("g", "move_top", "Top", show=False),
-        Binding("G", "move_bottom", "Bottom", show=False),
+        *VimNavigationMixin.VIM_BINDINGS,
     ]
 
     def __init__(self, db_path: str = "data/organiser.db"):
@@ -382,36 +379,15 @@ class RoutinesApp(App):
     # Navigation Actions
     # ========================================================================
 
-    def _get_focused_table(self) -> DataTable | None:
-        """Get the currently focused DataTable."""
+    def _get_navigation_table(self) -> DataTable | None:
+        """Get the table for vim navigation (VimNavigationMixin).
+
+        Returns the currently focused DataTable, supporting multi-table navigation.
+        """
         focused = self.focused
         if isinstance(focused, DataTable):
             return focused
         return None
-
-    def action_move_down(self) -> None:
-        """Move cursor down in the focused table."""
-        table = self._get_focused_table()
-        if table:
-            table.action_cursor_down()
-
-    def action_move_up(self) -> None:
-        """Move cursor up in the focused table."""
-        table = self._get_focused_table()
-        if table:
-            table.action_cursor_up()
-
-    def action_move_top(self) -> None:
-        """Move cursor to top of the focused table."""
-        table = self._get_focused_table()
-        if table:
-            table.move_cursor(row=0)
-
-    def action_move_bottom(self) -> None:
-        """Move cursor to bottom of the focused table."""
-        table = self._get_focused_table()
-        if table and table.row_count > 0:
-            table.move_cursor(row=table.row_count - 1)
 
     # ========================================================================
     # Placeholder Actions (to be implemented in later phases)
